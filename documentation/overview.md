@@ -1,19 +1,26 @@
-# Kars_Bot — Vue d'ensemble
+# Kars — vue d'ensemble
 
 ## Mission
-Bot WhatsApp double-fonction : bot vendeur (seller_bot) + bot intel qui surveille des groupes WhatsApp, extrait des annonces de voitures via LLM (Gemini) et les expose via un dashboard web.
+Plateforme de démarcheurs automobiles : chaque membre relie son WhatsApp (via l'adaptateur Karnas),
+consulte dans son espace personnel les offres (`VENTE`) et demandes (`ACHAT`) extraites de ses
+groupes, et utilise la Place centrale pour transmettre recherches et promotions.
 
-## Architecture
-- `src/intel_bot/whatsapp_bot/` : client WhatsApp (Baileys), ingestion messages, worker
-- `src/intel_bot/services/` : extraction LLM, file de messages, validation, envoi, notifications
-- `src/intel_bot/website/backend/` : API Express + contrôleurs
-- `src/shared/` : DB, auth Baileys, utils (Gemini, Zhipu, image, calendar)
-- `src/seller_bot/` : bot vendeur legacy + worker BullMQ
+## Composants
+- `src/intel_bot/whatsapp_bot/` : `karnasAdapter.js` (plan de contrôle HTTP de l'adaptateur),
+  `karsBridge.js` (processus : stream entrant → base → IA → matching), `outbound.js` (file sortante),
+  `statusSync.js` (état des sessions, groupes), `commands.js` (commandes du compte lié).
+- `src/intel_bot/services/` : `aiFlow.js` (extraction par lot et par propriétaire), `extractor.js`,
+  `prompts.js`, `matching.js` (alertes et propositions de la Place), `tierManager.js`.
+- `src/intel_bot/website/backend/` : `server.js` (Express 5, sécurité, WebSocket),
+  `routes/intel.routes.js`, `controllers/` (`auth`, `intel`).
+- `src/shared/` : `database/main_db.js` (schéma + migrations + requêtes), `redis/streams.js`
+  (consommateur de stream), `utils/` (Gemini, images).
+- `src/intel_bot/website/frontend/` : application React (Vite).
 
-## Flux intel principal
-1. Ingestion WhatsApp → messageQueue
-2. Extraction LLM (extractor.js) → JSON d'annonces
-3. Persistance DB → API REST → dashboard frontend
-
-## Composants documentés
-Voir `documentation/components/`.
+## Flux principal
+1. L'adaptateur Karnas publie chaque message d'une session `kars` dans `wa:kars:inbound`.
+2. Le bridge l'écrit dans `raw_messages` (propriétaire = compte lié) puis déclenche l'extraction.
+3. L'extraction Gemini produit des lignes `|` ; `cars` est alimenté, les alertes (`wanted_cars`) et
+   les recherches actives de la Place reçoivent leurs correspondances.
+4. L'API expose `/ads`, `/ads/:id`, `/platform/*`, `/whatsapp/*` ; le WebSocket pousse `NEW_AD`,
+   `NEW_ALERT`, `NEW_PROPOSAL`, `NEW_NOTIFICATION`.

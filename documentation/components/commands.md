@@ -1,39 +1,20 @@
-# Composant : commands.js (commandes WhatsApp exécutables)
+# Commandes du compte lié
 
-## Section 1: PRESENTATION
-### Point 1: 🎯 Rôle Fonctionnel
-Expose des commandes slash (/stock, /check, /alerte, /post, /groupes, /sold, /statut, /details, /demandes, /help) dans WhatsApp qui interrogent/modifient la base de données (PostgreSQL) et déclenchent des broadcasts via BullMQ.
+Uniquement depuis la discussion de l'appareil lié avec lui-même (« message à soi-même ») :
+un tiers qui écrit `/stock` en privé est traité comme une donnée, jamais comme une commande.
 
-### Point 2: 🛠️ Technologies & Fichiers Clés
-- **Technologies & Libs :** Node.js, Baileys, pg (PostgreSQL), BullMQ/Redis, ioredis
-- **Fichiers Clés :**
-  - `src/intel_bot/whatsapp_bot/commands.js` - handlePrivateCommand
-  - `src/shared/database/main_db.js` - pool PostgreSQL
-  - `src/intel_bot/services/tierManager.js` - limites par tier
-
-## Section 2: Logique Interne & Flux de Traitement
-### Point 1: Explication de la logique
-Le message privé WhatsApp est parsé ; si commande slash, on charge la config tier de l'utilisateur, exécute la requête SQL correspondante, répond via sock.sendMessage. Les commandes interactives (/groupes) passent par un état temporaire userStates.
-
-### Étape 1 : Parsing
-- **Entrée :** texte brut + senderJid
-- **Sortie :** commande + args
-
-### Étape 2 : Exécution SQL
-- **Entrée :** commande + phone
-- **Sortie :** rows PostgreSQL
-
-### Étape 3 : Réponse
-- **Entrée :** données formatées
-- **Sortie :** message WhatsApp envoyé
-
-### Point 3: Simulation
-Scénario : utilisateur envoie `/stock`.
-- À l'entrée : text="/stock", senderJid="237...@s.whatsapp.net"
-- Après SQL : rows de cars actifs
-- En sortie finale : message "📦 Stock (n/∞): ..."
-
-## Section 3: Étude de Fiabilité
-1. **Robustesse :** try/catch par commande, fallback messages d'erreur.
-2. **Échecs :** DB inaccessible → log + message générique.
-3. **Cas limites :** utilisateur inconnu → "Aucun compte"; limite tier dépassée → refus.
+| Commande | Effet |
+| --- | --- |
+| `/help` | Liste des commandes |
+| `/stock` | Vos annonces saisies (`/ads/manual`), limitées par `maxStock` |
+| `/demandes` | Recherches d'achat (`ACHAT`) de vos groupes, sur `demandeHistoryDays` |
+| `/check [modèle]` | Recherche dans vos offres, quota `maxCheckWeek` |
+| `/alerte [modèle]` | Alerte sur un modèle (`maxAlertSlots`) |
+| `/alertes`, `/alerte_off [n°]` | Gérer les alertes |
+| `/recherche [véhicule] \| [budget] \| [ville]` | Publie une recherche sur la Place |
+| `/promo [texte]` | Met un véhicule en avant sur la Place |
+| `/partage on\|off` | Consentement à la retransmission |
+| `/post [texte]` | Publication espacée dans les groupes sélectionnés (`maxPostDay`) |
+| `/groupes` | Choix des groupes de publication (5 max sauf palier dynamique) |
+| `/sold [ID]` | Marque vendu un véhicule que vous avez saisi |
+| `/statut`, `/details [ID]`, `/cancel` | Divers |
