@@ -63,7 +63,7 @@ async function syncUser(userId, sessionJid, { forceGroups = false } = {}) {
         `UPDATE users SET wa_status = $2, wa_last_seen = $3,
             wa_linked_at = CASE WHEN $4 THEN COALESCE(wa_linked_at, NOW()) ELSE wa_linked_at END,
             wa_pairing_code = CASE WHEN $4 THEN NULL ELSE wa_pairing_code END,
-            wa_pairing_expires_at = CASE WHEN $4 THEN NULL ELSE wa_pairing_expires_at END,
+            wa_pairing_expires_ms = CASE WHEN $4 THEN NULL ELSE wa_pairing_expires_ms END,
             wa_qr = CASE WHEN $4 THEN NULL ELSE wa_qr END
          WHERE id = $1`,
         [userId, mapped, status.lastSeen || (connected ? new Date() : null), connected]

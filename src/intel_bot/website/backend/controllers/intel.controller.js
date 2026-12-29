@@ -1,8 +1,8 @@
-const { pool, getReadyPool, placeholders, parsePrice } = require('../../../shared/database/main_db');
-const { getUserTierConfig, checkPostDayLimit } = require('../../services/tierManager');
-const { matchNewCar, matchNewPost, createNotification } = require('../../services/matching');
-const { enqueueOutbound, enqueueBroadcast } = require('../../whatsapp_bot/outbound');
-const { setSocketIO } = require('../../services/matching');
+const { pool, getReadyPool, placeholders, parsePrice } = require('../../../../shared/database/main_db');
+const { getUserTierConfig, checkPostDayLimit } = require('../../../services/tierManager');
+const { matchNewCar, matchNewPost, createNotification } = require('../../../services/matching');
+const { enqueueOutbound, enqueueBroadcast } = require('../../../whatsapp_bot/outbound');
+const { setSocketIO } = require('../../../services/matching');
 
 // A visitor sees what consenting members relayed; a member sees the data his
 // own WhatsApp account received. Anything else is reached through the
@@ -22,7 +22,7 @@ async function canSeeContact(req, car) {
 
 const MEDIA_LATERAL = `LEFT JOIN LATERAL (
     SELECT COALESCE(json_agg(m.file_path ORDER BY m.id), '[]') AS urls
-    FROM media_assets m WHERE m.id = ANY(COALESCE(c.media_ids, '[]'::jsonb)::int[])
+    FROM media_assets m WHERE m.id IN (SELECT jsonb_array_elements_text(COALESCE(c.media_ids, '[]'::jsonb))::int)
 ) med ON TRUE`;
 
 function withMediaUrls(row) {
@@ -110,8 +110,9 @@ exports.getAdById = async (req, res) => {
 
     const contactVisible = await canSeeContact(req, car);
     const rawMessages = [];
-    if (contactVisible && Array.isArray(car.raw_message_ids) && car.raw_message_ids.length) {
-        const msgs = await pool.query(`SELECT * FROM raw_messages WHERE id = ANY($1::int[]) ORDER BY timestamp`, [car.raw_message_ids]);
+    const sourceIds = typeof car.raw_message_ids === 'string' ? JSON.parse(car.raw_message_ids) : (car.raw_message_ids || []);
+    if (contactVisible && Array.isArray(sourceIds) && sourceIds.length) {
+        const msgs = await pool.query(`SELECT * FROM raw_messages WHERE id = ANY($1::int[]) ORDER BY timestamp`, [sourceIds]);
         rawMessages.push(...msgs.rows);
     }
     const lead = await pool.query('SELECT status, notes FROM car_leads WHERE user_id = $1 AND car_id = $2', [req.user.userId, car.id]);
@@ -189,7 +190,7 @@ exports.registerManualAd = async (req, res) => {
              ON CONFLICT DO NOTHING RETURNING *`,
             [cleanModel.toUpperCase(), cleanModel.trim().split(/\s+/)[0].toUpperCase(), year ? String(year) : null, priceNumeric, priceText,
              city || null, parts || null, condition || 'O.C', req.user.userId, contact,
-             require('../../../shared/database/main_db').generateTextHash(`VENTE|${cleanModel.toUpperCase()}|MANUAL`)]
+             require('../../../../shared/database/main_db').generateTextHash(`VENTE|${cleanModel.toUpperCase()}|MANUAL`)]
         );
         const car = result.rows[0];
         if (!car) { await client.query('ROLLBACK'); return res.status(409).json({ error: 'Ce véhicule est déjà dans votre stock.' }); }
@@ -556,7 +557,7 @@ exports.broadcastToGroup = async (req, res) => {
     const config = await getUserTierConfig(u.tier);
     if (config.maxPostDay === 0) return res.status(403).json({ error: 'Publications non autorisées pour le palier Observateur.' });
     if (config.maxPostDay !== null) {
-        const { incrementPostCount } = require('../../services/tierManager');
+        const { incrementPostCount } = require('../../../services/tierManager');
         const usage = await pool.query('SELECT * FROM user_usage WHERE user_id = $1', [u.id]);
         const today = new Date().toISOString().slice(0, 10);
         const count = usage.rows[0]?.post_day && new Date(usage.rows[0].post_day).toISOString().slice(0, 10) === today ? usage.rows[0].post_count : 0;

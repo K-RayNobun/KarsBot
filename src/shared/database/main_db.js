@@ -37,7 +37,7 @@ pool.on('error', (err) => {
 const createTablesSQL = `
     CREATE TABLE IF NOT EXISTS users (
         id SERIAL PRIMARY KEY,
-        phone_number VARCHAR(20) UNIQUE NOT NULL,
+        phone_number VARCHAR(64) UNIQUE NOT NULL,
         tier VARCHAR(20) DEFAULT 'ASSOCIATE',
         language VARCHAR(5) DEFAULT 'fr',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -335,6 +335,9 @@ const MIGRATIONS = [
     {
         name: '2026_01_users_accounts',
         sql: `
+            -- Accounts created with an email carry a placeholder in the legacy
+            -- phone column: it must fit.
+            ALTER TABLE users ALTER COLUMN phone_number TYPE VARCHAR(64);
             ALTER TABLE users ADD COLUMN IF NOT EXISTS identifier TEXT;
             ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
             ALTER TABLE users ADD COLUMN IF NOT EXISTS full_name TEXT;
@@ -343,7 +346,9 @@ const MIGRATIONS = [
             ALTER TABLE users ADD COLUMN IF NOT EXISTS wa_last_seen TIMESTAMP;
             ALTER TABLE users ADD COLUMN IF NOT EXISTS wa_linked_at TIMESTAMP;
             ALTER TABLE users ADD COLUMN IF NOT EXISTS wa_pairing_code TEXT;
-            ALTER TABLE users ADD COLUMN IF NOT EXISTS wa_pairing_expires_at TIMESTAMP;
+            -- Epoch milliseconds: a timestamp without zone is read back in the
+            -- server's zone by some drivers, which would mis-date the expiry.
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS wa_pairing_expires_ms BIGINT;
             ALTER TABLE users ADD COLUMN IF NOT EXISTS wa_qr TEXT;
             ALTER TABLE users ADD COLUMN IF NOT EXISTS share_consent BOOLEAN NOT NULL DEFAULT FALSE;
             ALTER TABLE users ADD COLUMN IF NOT EXISTS is_visitor BOOLEAN NOT NULL DEFAULT FALSE;
@@ -355,7 +360,10 @@ const MIGRATIONS = [
     {
         name: '2026_01_raw_messages_owner',
         sql: `
-            ALTER TABLE raw_messages ADD COLUMN IF NOT EXISTS source_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE;
+            -- No foreign key: rows of accounts deleted later must not block the
+            -- upgrade (legacy rows get owner 0, which no user matches).
+            ALTER TABLE raw_messages ADD COLUMN IF NOT EXISTS source_user_id INTEGER;
+            ALTER TABLE raw_messages DROP CONSTRAINT IF EXISTS raw_messages_source_user_id_fkey;
             ALTER TABLE raw_messages ADD COLUMN IF NOT EXISTS session_jid TEXT;
             ALTER TABLE raw_messages ADD COLUMN IF NOT EXISTS is_private BOOLEAN NOT NULL DEFAULT FALSE;
             ALTER TABLE raw_messages ADD COLUMN IF NOT EXISTS push_name TEXT;
@@ -382,7 +390,10 @@ const MIGRATIONS = [
             ALTER TABLE cars ADD COLUMN IF NOT EXISTS content_hash TEXT;
             ALTER TABLE cars ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
             CREATE INDEX IF NOT EXISTS idx_cars_source_created ON cars (source_user_id, created_at DESC);
-            CREATE INDEX IF NOT EXISTS idx_cars_content_owner ON cars (content_hash, source_user_id);
+            -- One row per (owner, content): concurrent extractions and double
+            -- submissions collapse instead of duplicating the listing.
+            CREATE UNIQUE INDEX IF NOT EXISTS cars_content_owner_uidx ON cars (content_hash, source_user_id);
+            DROP INDEX IF EXISTS idx_cars_content_owner;
             CREATE INDEX IF NOT EXISTS idx_cars_brand ON cars (brand);
             CREATE INDEX IF NOT EXISTS idx_cars_price ON cars (price);
         `,
@@ -402,6 +413,12 @@ const MIGRATIONS = [
             ALTER TABLE wanted_cars ADD COLUMN IF NOT EXISTS make TEXT;
             ALTER TABLE wanted_cars ADD COLUMN IF NOT EXISTS max_price INTEGER;
             CREATE INDEX IF NOT EXISTS idx_wanted_user ON wanted_cars (user_id, is_active);
+        `,
+    },
+    {
+        name: '2026_01_alerts_read',
+        sql: `
+            ALTER TABLE alerts ADD COLUMN IF NOT EXISTS read_at TIMESTAMP;
         `,
     },
     {
@@ -525,7 +542,7 @@ async function saveRawMessages(messages) {
         ]);
     if (values.length === 0) return 0;
 
-    const rows = values.map((_, i) => `(${placeholders(12, i * 12)})`).join(', ');
+    const rows = values.map((_, i) => `(${placeholders(13, i * 13)})`).join(", ");
 
     const result = await pool.query(
         `INSERT INTO raw_messages
@@ -645,7 +662,8 @@ async function saveFormulatedMessages(extractedCars, rawMessages, userId, matchC
     for (const raw of extractedCars) {
         const parsed = parseCarLine(raw);
         if (!parsed) continue;
-        const sources = parsed.sources.length ? parsed.sources : [String(rawMessages[0]?.id)];
+        // The model cites messages as MSG_001; the batch is indexed from 1.
+        const sources = parsed.sources.length ? parsed.sources.map((s) => String(parseInt(s, 10))) : [String(rawMessages[0]?.id)];
         const sourceRows = sources.map((s) => byIndex.get(s)).filter(Boolean);
         const contentHash = generateTextHash(`${parsed.type}|${parsed.model}|${parsed.year}|${parsed.price_text}|${parsed.city}`);
         const mediaIds = [...new Set(sourceRows.flatMap((m) => (Array.isArray(m.media_ids) ? m.media_ids : JSON.parse(m.media_ids || '[]'))))];

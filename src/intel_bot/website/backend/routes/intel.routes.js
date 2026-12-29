@@ -3,7 +3,7 @@ const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const intelController = require('../controllers/intel.controller');
 const authController = require('../controllers/auth.controller');
-const { getTierLimits } = require('../../services/tierManager');
+const { getTierLimits } = require('../../../services/tierManager');
 
 const heavy = rateLimit({ windowMs: 60 * 1000, max: 120, standardHeaders: 'draft-7', legacyHeaders: false });
 

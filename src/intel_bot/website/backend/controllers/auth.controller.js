@@ -1,9 +1,9 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
-const { pool, getReadyPool, normalizeIdentifier, normalizeJid, normalizePhone } = require('../../../shared/database/main_db');
-const adapter = require('../../whatsapp_bot/karnasAdapter');
-const { syncUser, syncGroups } = require('../../whatsapp_bot/statusSync');
+const { pool, getReadyPool, normalizeIdentifier, normalizeJid, normalizePhone } = require('../../../../shared/database/main_db');
+const adapter = require('../../../whatsapp_bot/karnasAdapter');
+const { syncUser, syncGroups } = require('../../../whatsapp_bot/statusSync');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET || JWT_SECRET.length < 32) {
@@ -81,7 +81,7 @@ exports.register = async (req, res) => {
     if (!validPassword(password)) return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 8 caractères.' });
     if (full_name && String(full_name).length > 80) return res.status(400).json({ error: 'Nom trop long.' });
 
-    const phone = normalizePhone(phone_number) || (isPhone ? id : null) || `pending:${crypto.randomBytes(8).toString('hex')}`;
+    const phone = normalizePhone(phone_number) || (isPhone ? id : null) || `pending:${crypto.randomBytes(6).toString('hex')}`;
     const lang = ['fr', 'en'].includes(language) ? language : 'fr';
     try {
         const hash = await bcrypt.hash(password, BCRYPT_ROUNDS);
@@ -93,9 +93,10 @@ exports.register = async (req, res) => {
         res.status(201).json({ success: true, token: sign(result.rows[0]), user: publicUser(result.rows[0]) });
     } catch (err) {
         if (err.code === '23505') {
+            if (err.constraint && err.constraint !== 'users_phone_number_key' && !/identifier/.test(err.constraint)) console.error('register unique violation:', err.constraint, err.detail || '');
             return res.status(409).json({ error: 'Un compte existe déjà avec cet identifiant.' });
         }
-        console.error('register failed:', err.message);
+        console.error('register failed:', err.message, err.detail || '', err.constraint || '');
         res.status(500).json({ error: 'Erreur serveur' });
     }
 };
@@ -200,12 +201,12 @@ exports.linkWhatsApp = async (req, res) => {
     const code = adapterRes.codeSecret && adapterRes.codeSecret !== 'pending' ? adapterRes.codeSecret : null;
     await pool.query(
         `UPDATE users SET wa_jid = $2, wa_status = 'WAITING_FOR_SCAN', wa_pairing_code = $3,
-            wa_pairing_expires_at = $4, wa_qr = NULL WHERE id = $1`,
-        [req.user.userId, sessionJid, code, new Date(Date.now() + 120000)]
+            wa_pairing_expires_ms = $4, wa_qr = NULL WHERE id = $1`,
+        [req.user.userId, sessionJid, code, Date.now() + 120000]
     );
     if (code) {
         // The owner receives the code in his own WhatsApp chat as well.
-        require('../../whatsapp_bot/outbound').notifyOwner(req.user.userId, sessionJid,
+        require('../../../whatsapp_bot/outbound').notifyOwner(req.user.userId, sessionJid,
             `🔗 Kars — code d'appairage WhatsApp : *${code}*\nWhatsApp > Appareils liés > Relier un appareil > Relier avec le numéro de téléphone.\nCe code expire dans 2 minutes.`).catch(() => {});
     }
     res.status(201).json({ success: true, sessionJid, pairingCode: code, status: 'WAITING_FOR_SCAN' });
@@ -240,7 +241,7 @@ exports.whatsappStatus = async (req, res) => {
         return res.status(502).json({ error: `Adaptateur WhatsApp indisponible: ${adapter.errorOf(err)}`, status: 'RECONNECTING', connected: false });
     }
     const mapped = await syncUser(user.id, user.wa_jid, { forceGroups: live.connected });
-    const pairingExpired = user.wa_pairing_expires_at && new Date(user.wa_pairing_expires_at) < new Date();
+    const pairingExpired = Boolean(user.wa_pairing_expires_ms) && Number(user.wa_pairing_expires_ms) < Date.now();
     const qr = live.qrBase64 || (pairingExpired ? null : user.wa_qr) || null;
     res.set('Cache-Control', 'no-store');
     res.json({
@@ -260,7 +261,7 @@ exports.unlinkWhatsApp = async (req, res) => {
         try { await adapter.disconnectSession(user.wa_jid); } catch (_) {}
     }
     await pool.query(
-        `UPDATE users SET wa_status = 'NOT_LINKED', wa_pairing_code = NULL, wa_pairing_expires_at = NULL,
+        `UPDATE users SET wa_status = 'NOT_LINKED', wa_pairing_code = NULL, wa_pairing_expires_ms = NULL,
             wa_qr = NULL, wa_last_seen = NULL WHERE id = $1`,
         [user.id]
     );
@@ -288,7 +289,7 @@ exports.selectGroups = async (req, res) => {
     const user = await requireUser(req);
     const groupIds = Array.isArray(req.body?.groupIds) ? [...new Set(req.body.groupIds.map(String))] : null;
     if (!groupIds) return res.status(400).json({ error: 'groupIds (tableau) requis' });
-    const config = await require('../../services/tierManager').getUserTierConfig(user);
+    const config = await require('../../../services/tierManager').getUserTierConfig(user);
     if (!config.groupeDynamic && groupIds.length > 5) return res.status(400).json({ error: '5 groupes maximum pour votre palier.' });
 
     const owned = await pool.query('SELECT group_id FROM user_groups WHERE user_id = $1', [user.id]);

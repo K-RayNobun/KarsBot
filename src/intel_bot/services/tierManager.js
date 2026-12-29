@@ -40,6 +40,9 @@ async function getTierLimits(tier) {
 async function getUserTierConfig(user) {
     if (!user) return getTierLimits('OBSERVER');
     if (typeof user === 'string') {
+        // A tier name (from the JWT) resolves directly; anything else is an
+        // account identifier to look up.
+        if (TIER_CONFIGS[String(user).toUpperCase()]) return getTierLimits(user);
         try {
             const res = await pool.query('SELECT tier FROM users WHERE id = $1 OR wa_jid = $1 OR phone_number = $1', [user, user, user]);
             return getTierLimits(res.rows[0]?.tier);

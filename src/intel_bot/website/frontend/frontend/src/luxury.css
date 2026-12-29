@@ -1,1 +1,262 @@
-/* Add luxury theme styles here */
+/* ------------------------------------------------------------------ luxury
+   The luxury visual language: dark glass cards, gold accents, serif titles.
+   Keep these class names; new pieces live in kars.css. */
+
+.luxury-theme {
+  min-height: 100vh;
+  background:
+    radial-gradient(1200px 600px at 80% -10%, rgba(201, 164, 92, 0.14), transparent 60%),
+    radial-gradient(900px 500px at -10% 100%, rgba(123, 30, 43, 0.22), transparent 60%),
+    var(--lux-bg);
+  color: var(--lux-text);
+}
+.luxury-theme.light-mode {
+  background:
+    radial-gradient(1000px 500px at 90% -10%, rgba(154, 122, 47, 0.12), transparent 60%),
+    var(--lux-bg);
+}
+
+.lux-container {
+  width: min(1240px, 100% - 2.5rem);
+  margin: 0 auto;
+  padding: 2.5rem 0 6rem;
+}
+.luxury-theme .lux-container.kars-main:first-child { padding-top: 2.5rem; }
+
+/* ---- navigation ---- */
+.lux-nav {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  min-height: var(--nav-height);
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.5rem 1.25rem;
+  background: rgba(11, 11, 15, 0.72);
+  backdrop-filter: var(--backdrop-blur);
+  -webkit-backdrop-filter: var(--backdrop-blur);
+  border-bottom: var(--card-border);
+}
+.light-mode .lux-nav { background: rgba(246, 242, 234, 0.8); }
+
+.lux-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  color: var(--lux-text);
+  text-decoration: none;
+}
+.lux-logo:hover { text-decoration: none; }
+.lux-logo-mark { width: 36px; height: 36px; flex: none; }
+.lux-logo-text { font-size: 1.35rem; font-weight: 600; }
+.standard-ui .lux-logo-text { font-family: var(--lux-font); font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; font-size: 1.1rem; }
+
+/* ---- buttons ---- */
+.lux-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: var(--lux-touch);
+  padding: 0.7rem 1.25rem;
+  border-radius: var(--lux-radius);
+  border: 1px solid var(--lux-border);
+  background: transparent;
+  color: var(--lux-text);
+  font-weight: 600;
+  font-size: 0.95rem;
+  line-height: 1.2;
+  text-decoration: none;
+  transition: background 0.2s, border-color 0.2s, transform 0.2s, box-shadow 0.2s;
+}
+.lux-btn:hover:not(:disabled) { border-color: var(--lux-accent); color: var(--lux-accent); text-decoration: none; }
+.lux-btn:active:not(:disabled) { transform: translateY(1px); }
+.lux-btn-primary {
+  background: linear-gradient(135deg, var(--lux-accent), #a9843c);
+  border-color: transparent;
+  color: var(--lux-accent-ink);
+  box-shadow: 0 8px 22px rgba(201, 164, 92, 0.25);
+}
+.lux-btn-primary:hover:not(:disabled) { color: var(--lux-accent-ink); filter: brightness(1.06); border-color: transparent; }
+.lux-btn--sm { padding: 0.45rem 0.9rem; font-size: 0.85rem; border-radius: 10px; }
+.lux-btn--danger { border-color: rgba(229, 72, 77, 0.4); color: var(--lux-danger); }
+.lux-btn--danger:hover:not(:disabled) { background: rgba(229, 72, 77, 0.1); border-color: var(--lux-danger); color: var(--lux-danger); }
+.lux-btn--ghost { background: var(--card-bg); backdrop-filter: var(--backdrop-blur); }
+
+/* ---- cards ---- */
+.lux-card {
+  background: var(--card-bg);
+  border: var(--card-border);
+  border-radius: var(--border-radius-card);
+  backdrop-filter: var(--backdrop-blur);
+  -webkit-backdrop-filter: var(--backdrop-blur);
+  padding: var(--card-padding);
+  box-shadow: var(--lux-shadow-sm);
+  color: var(--lux-text);
+  text-decoration: none;
+  transition: transform 0.25s, box-shadow 0.25s, border-color 0.25s;
+}
+.lux-card:hover { text-decoration: none; }
+
+.lux-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 1.25rem;
+  padding: 0;
+}
+
+.lux-stats-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 1rem;
+}
+
+/* ---- tables ---- */
+.lux-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+.lux-table th, .lux-table td {
+  padding: 0.85rem 1rem;
+  text-align: left;
+  border-bottom: var(--card-border);
+  vertical-align: middle;
+}
+.lux-table th {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--lux-muted);
+  font-weight: 700;
+}
+
+/* ---- shared vocabulary ---- */
+.toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem;
+  border: 1px solid var(--lux-border);
+  border-radius: 999px;
+  background: var(--card-bg);
+}
+.toggle-item {
+  min-height: var(--lux-touch);
+  padding: 0.35rem 0.8rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--lux-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.toggle-item.active { background: var(--lux-accent); color: var(--lux-accent-ink); }
+
+.chars-title {
+  font-size: 0.75rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--lux-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.detail-header { display: grid; gap: 0.4rem; margin: 1rem 0 2rem; }
+
+.search-container { display: grid; gap: 1rem; }
+.search-input-wrapper { position: relative; }
+.search-icon-pos {
+  position: absolute;
+  left: 1rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--lux-muted);
+  display: flex;
+}
+.search-input {
+  width: 100%;
+  min-height: calc(var(--lux-touch) + 4px);
+  padding: 0.8rem 9.5rem 0.8rem 3rem;
+  border-radius: 999px;
+  border: 1px solid var(--lux-border);
+  background: var(--card-bg);
+  color: var(--lux-text);
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.search-input:focus { border-color: var(--lux-accent); box-shadow: 0 0 0 4px rgba(201, 164, 92, 0.15); }
+.search-input::-webkit-search-cancel-button { filter: invert(0.6); }
+.advanced-btn {
+  position: absolute;
+  right: 0.35rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: var(--lux-touch);
+  padding: 0 1rem;
+  border-radius: 999px;
+  border: 1px solid var(--lux-border);
+  background: var(--card-bg);
+  color: var(--lux-text);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.advanced-btn.active { background: var(--lux-accent); color: var(--lux-accent-ink); }
+.advanced-panel {
+  padding: 1.25rem;
+  border: var(--card-border);
+  border-radius: var(--border-radius-card);
+  background: var(--card-bg);
+  display: grid;
+  gap: 1rem;
+}
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 1rem;
+}
+
+/* ---- onboarding screens ---- */
+.onboarding-screen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 2rem 1rem 4rem;
+}
+.onboarding-screen--wide .welcome-card { max-width: 760px; }
+.welcome-card {
+  width: 100%;
+  max-width: 460px;
+  padding: 3rem 2.5rem;
+  border-radius: 24px;
+  background: var(--card-bg);
+  border: var(--card-border);
+  backdrop-filter: var(--backdrop-blur);
+  -webkit-backdrop-filter: var(--backdrop-blur);
+  box-shadow: var(--lux-shadow);
+  display: grid;
+  gap: 1rem;
+}
+.welcome-icon { color: var(--lux-accent); display: flex; justify-content: center; }
+.welcome-text { text-align: center; color: var(--lux-muted); font-size: 1.05rem; }
+.auth-form {
+  width: 100%;
+  max-width: 480px;
+  padding: var(--card-padding);
+  background: var(--card-bg);
+  border: var(--card-border);
+  border-radius: var(--border-radius-card);
+  backdrop-filter: var(--backdrop-blur);
+  box-shadow: var(--lux-shadow);
+  display: grid;
+  gap: 1rem;
+}
+.standard-ui .serif { font-family: var(--lux-font); font-weight: 800; letter-spacing: 0.04em; }
+
+.spin { animation: kars-spin 1s linear infinite; }
+@keyframes kars-spin { to { transform: rotate(360deg); } }
