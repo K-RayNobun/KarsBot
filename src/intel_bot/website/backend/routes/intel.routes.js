@@ -1,48 +1,67 @@
 const express = require('express');
 const router = express.Router();
+const rateLimit = require('express-rate-limit');
 const intelController = require('../controllers/intel.controller');
 const authController = require('../controllers/auth.controller');
+const { getTierLimits } = require('../../services/tierManager');
 
-// QR Connection Endpoints
-router.post('/qr', authController.setQr);
-router.get('/qr', authController.getQr);
-router.post('/status', authController.setStatus);
-router.get('/status', authController.getStatus);
-router.post('/register-bot', authController.registerBot);
-router.post('/language', authController.updateLanguage);
-router.post('/whatsapp/disconnect', authController.disconnectWhatsApp);
+const heavy = rateLimit({ windowMs: 60 * 1000, max: 120, standardHeaders: 'draft-7', legacyHeaders: false });
 
-// Group Synchronization Endpoints
-router.post('/groups', authController.setGroups);
-router.get('/groups', authController.getGroups);
+// Account
+router.get('/me', authController.me);
+router.patch('/me', authController.updateMe);
+router.get('/me/stats', intelController.getMeStats);
+router.get('/tiers', async (_req, res) => {
+    const out = {};
+    for (const tier of ['OBSERVER', 'ASSOCIATE', 'SYNDICATE']) out[tier] = await getTierLimits(tier);
+    res.json(out);
+});
 
-// Ingest raw messages
-router.post('/messages', intelController.ingestMessages);
+// WhatsApp link (through the Karnas adapter)
+router.post('/whatsapp/link', rateLimit({ windowMs: 60 * 1000, max: 5, standardHeaders: 'draft-7', legacyHeaders: false }), authController.linkWhatsApp);
+router.post('/whatsapp/link/qr', rateLimit({ windowMs: 60 * 1000, max: 5, standardHeaders: 'draft-7', legacyHeaders: false }), authController.linkWhatsAppQr);
+router.get('/whatsapp/status', authController.whatsappStatus);
+router.post('/whatsapp/unlink', authController.unlinkWhatsApp);
+router.get('/whatsapp/groups', authController.getGroups);
+router.put('/whatsapp/groups', authController.selectGroups);
+router.get('/status', intelController.getStatus);
 
-// Register media
-router.post('/media', intelController.registerMedia);
-
-// Trigger AI Flow
-router.post('/process', intelController.processAIFlow);
-
-// Retrieve extracted ads
-router.get('/ads/:id', intelController.getAdById);
+// Listings (own data, or the shared pool for visitors)
 router.get('/ads', intelController.getAds);
+router.get('/ads/facets', intelController.getAdFacets);
+router.get('/ads/export', intelController.exportAds);
+router.get('/ads/:id', intelController.getAdById);
 router.post('/ads/manual', intelController.registerManualAd);
+router.patch('/ads/:id/status', intelController.updateAdStatus);
+router.post('/ads/:id/sold', intelController.markSold);
 
-// Inventory Management
+// Inventories
 router.post('/inventories', intelController.createInventory);
 router.get('/inventories', intelController.getInventories);
+router.delete('/inventories/:id', intelController.deleteInventory);
 router.post('/inventories/add', intelController.addToInventory);
 router.get('/inventories/:id/items', intelController.getInventoryItems);
+router.delete('/inventories/:id/items', intelController.removeFromInventory);
 
-// Feedback & Customization Requests
-router.post('/feedback', intelController.submitFeedback);
-router.post('/broadcast', intelController.broadcastToGroup);
-
-// Alerts & Automation
+// Alerts & notifications
 router.get('/alerts', intelController.getAlerts);
+router.post('/notifications/read', intelController.markNotificationsRead);
+router.get('/notifications/unread-count', intelController.getUnreadCount);
 router.post('/wanted-cars', intelController.createWantedCar);
-router.patch('/ads/:id/status', intelController.updateAdStatus);
+router.delete('/wanted-cars/:id', intelController.deleteWantedCar);
+
+// Central platform
+router.post('/platform/posts', intelController.createPlatformPost);
+router.get('/platform/feed', intelController.getPlatformFeed);
+router.get('/platform/mine', intelController.getMyPlatformPosts);
+router.get('/platform/posts/:id', intelController.getPlatformPost);
+router.get('/platform/posts/:id/proposals', intelController.getPlatformProposals);
+router.post('/platform/posts/:id/close', intelController.closePlatformPost);
+router.post('/platform/posts/:id/interest', intelController.createPlatformInterest);
+router.post('/platform/posts/:id/interests/:interestId/accept', intelController.acceptInterest);
+
+// Messaging & feedback
+router.post('/broadcast', intelController.broadcastToGroup);
+router.post('/feedback', intelController.submitFeedback);
 
 module.exports = router;

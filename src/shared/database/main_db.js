@@ -1,5 +1,6 @@
 require('dotenv').config();
 
+const crypto = require('crypto');
 const { Pool } = require('pg');
 
 const DB_HOST = process.env.DB_HOST || 'localhost';
@@ -27,6 +28,12 @@ pool.on('error', (err) => {
     console.error('❌ [DB] PostgreSQL connection error:', err.message);
 });
 
+// ---------------------------------------------------------------------------
+// Schema. Every statement is idempotent (IF NOT EXISTS / ADD COLUMN IF NOT
+// EXISTS) so the same file bootstraps a fresh database and upgrades an older
+// one. Columns that older deployments created through ALTER TABLE are listed
+// first so the CREATE TABLE below and the migrations never diverge.
+// ---------------------------------------------------------------------------
 const createTablesSQL = `
     CREATE TABLE IF NOT EXISTS users (
         id SERIAL PRIMARY KEY,
@@ -118,7 +125,7 @@ const createTablesSQL = `
 
     CREATE TABLE IF NOT EXISTS raw_messages (
         id SERIAL PRIMARY KEY,
-        whatsapp_msg_id TEXT UNIQUE NOT NULL,
+        whatsapp_msg_id TEXT NOT NULL,
         sender TEXT NOT NULL,
         time TEXT NOT NULL,
         timestamp INTEGER NOT NULL,
@@ -175,6 +182,7 @@ const createTablesSQL = `
         car_id INTEGER NOT NULL,
         alert_type TEXT NOT NULL,
         message TEXT NOT NULL,
+        read_at TIMESTAMP,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
         FOREIGN KEY (car_id) REFERENCES cars(id) ON DELETE CASCADE
@@ -209,6 +217,110 @@ const createTablesSQL = `
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
 
+    -- Multi-tenant: which Kars account received a message / owns a listing.
+    CREATE TABLE IF NOT EXISTS user_groups (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        group_id TEXT NOT NULL REFERENCES whatsapp_groups(id) ON DELETE CASCADE,
+        session_jid TEXT,
+        last_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (user_id, group_id)
+    );
+
+    -- Per-user pipeline state of a listing (the global cars.lead_status let
+    -- one user mark another user's lead as IGNORED).
+    CREATE TABLE IF NOT EXISTS car_leads (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        car_id INTEGER NOT NULL REFERENCES cars(id) ON DELETE CASCADE,
+        status VARCHAR(20) NOT NULL DEFAULT 'NEW',
+        notes TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (user_id, car_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS notifications (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        type VARCHAR(30) NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        car_id INTEGER REFERENCES cars(id) ON DELETE SET NULL,
+        post_id INTEGER,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        read_at TIMESTAMP
+    );
+
+    -- Central platform: what a user asks the platform to relay to others.
+    CREATE TABLE IF NOT EXISTS platform_posts (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        type VARCHAR(20) NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT,
+        make TEXT,
+        model TEXT,
+        min_year INTEGER,
+        max_year INTEGER,
+        budget_min INTEGER,
+        budget_max INTEGER,
+        city TEXT,
+        car_id INTEGER REFERENCES cars(id) ON DELETE SET NULL,
+        contact_pref VARCHAR(20) DEFAULT 'IN_APP',
+        status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        expires_at TIMESTAMP,
+        CHECK (type IN ('DEMAND', 'PROMOTION'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_platform_posts_feed ON platform_posts (status, type, created_at DESC);
+
+    -- Listings the platform proposes to a demand, and promotions matched by
+    -- a demand. Never computed client-side: the pool is the platform's.
+    CREATE TABLE IF NOT EXISTS platform_matches (
+        post_id INTEGER NOT NULL REFERENCES platform_posts(id) ON DELETE CASCADE,
+        car_id INTEGER NOT NULL REFERENCES cars(id) ON DELETE CASCADE,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (post_id, car_id)
+    );
+
+    -- A user answering a post (demand or promotion).
+    CREATE TABLE IF NOT EXISTS platform_interests (
+        id SERIAL PRIMARY KEY,
+        post_id INTEGER NOT NULL REFERENCES platform_posts(id) ON DELETE CASCADE,
+        owner_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        car_id INTEGER REFERENCES cars(id) ON DELETE SET NULL,
+        message TEXT,
+        phone TEXT,
+        status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (post_id, user_id)
+    );
+
+    -- Outbound WhatsApp traffic, throttled per target: a dispatcher sends
+    -- what is due, never a request handler.
+    CREATE TABLE IF NOT EXISTS outbound_queue (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        session_jid TEXT NOT NULL,
+        jid TEXT NOT NULL,
+        text TEXT NOT NULL,
+        media_path TEXT,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending',
+        not_before TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_outbound_due ON outbound_queue (status, not_before);
+
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+        name TEXT PRIMARY KEY,
+        applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+
     CREATE INDEX IF NOT EXISTS idx_cars_type ON cars(type);
     CREATE INDEX IF NOT EXISTS idx_cars_is_sold ON cars(is_sold);
     CREATE INDEX IF NOT EXISTS idx_cars_user ON cars(user_id);
@@ -217,132 +329,397 @@ const createTablesSQL = `
     CREATE INDEX IF NOT EXISTS idx_raw_messages_text_hash ON raw_messages(text_hash);
 `;
 
-async function initDatabase() {
+// Each migration runs once, tracked in schema_migrations. Written so that a
+// half-applied state on an older deployment (columns added by hand) is fine.
+const MIGRATIONS = [
+    {
+        name: '2026_01_users_accounts',
+        sql: `
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS identifier TEXT;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS full_name TEXT;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS wa_jid TEXT;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS wa_status VARCHAR(20) NOT NULL DEFAULT 'NOT_LINKED';
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS wa_last_seen TIMESTAMP;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS wa_linked_at TIMESTAMP;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS wa_pairing_code TEXT;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS wa_pairing_expires_at TIMESTAMP;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS wa_qr TEXT;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS share_consent BOOLEAN NOT NULL DEFAULT FALSE;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS is_visitor BOOLEAN NOT NULL DEFAULT FALSE;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMP;
+            CREATE UNIQUE INDEX IF NOT EXISTS users_identifier_uidx ON users (identifier) WHERE identifier IS NOT NULL;
+            CREATE UNIQUE INDEX IF NOT EXISTS users_wa_jid_uidx ON users (wa_jid) WHERE wa_jid IS NOT NULL;
+        `,
+    },
+    {
+        name: '2026_01_raw_messages_owner',
+        sql: `
+            ALTER TABLE raw_messages ADD COLUMN IF NOT EXISTS source_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE;
+            ALTER TABLE raw_messages ADD COLUMN IF NOT EXISTS session_jid TEXT;
+            ALTER TABLE raw_messages ADD COLUMN IF NOT EXISTS is_private BOOLEAN NOT NULL DEFAULT FALSE;
+            ALTER TABLE raw_messages ADD COLUMN IF NOT EXISTS push_name TEXT;
+            ALTER TABLE raw_messages ALTER COLUMN group_id TYPE TEXT;
+            UPDATE raw_messages SET source_user_id = 0 WHERE source_user_id IS NULL;
+            ALTER TABLE raw_messages ALTER COLUMN source_user_id SET DEFAULT 0;
+            ALTER TABLE raw_messages ALTER COLUMN source_user_id SET NOT NULL;
+            ALTER TABLE raw_messages DROP CONSTRAINT IF EXISTS raw_messages_whatsapp_msg_id_key;
+            CREATE UNIQUE INDEX IF NOT EXISTS raw_messages_msg_owner_uidx ON raw_messages (whatsapp_msg_id, source_user_id);
+            CREATE INDEX IF NOT EXISTS idx_raw_messages_owner_unprocessed ON raw_messages (source_user_id, processed, timestamp);
+        `,
+    },
+    {
+        name: '2026_01_cars_provenance',
+        sql: `
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS source_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE;
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS group_id TEXT;
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS raw_message_ids JSONB NOT NULL DEFAULT '[]';
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS media_ids JSONB NOT NULL DEFAULT '[]';
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS commission TEXT;
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS is_direct BOOLEAN NOT NULL DEFAULT FALSE;
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS brand TEXT;
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS phone TEXT;
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS content_hash TEXT;
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+            CREATE INDEX IF NOT EXISTS idx_cars_source_created ON cars (source_user_id, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_cars_content_owner ON cars (content_hash, source_user_id);
+            CREATE INDEX IF NOT EXISTS idx_cars_brand ON cars (brand);
+            CREATE INDEX IF NOT EXISTS idx_cars_price ON cars (price);
+        `,
+    },
+    {
+        name: '2026_01_media_owner',
+        sql: `
+            ALTER TABLE media_assets ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE CASCADE;
+            ALTER TABLE media_assets ADD COLUMN IF NOT EXISTS session_jid TEXT;
+            CREATE INDEX IF NOT EXISTS idx_media_msg ON media_assets (whatsapp_msg_id);
+        `,
+    },
+    {
+        name: '2026_01_wanted_active',
+        sql: `
+            ALTER TABLE wanted_cars ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+            ALTER TABLE wanted_cars ADD COLUMN IF NOT EXISTS make TEXT;
+            ALTER TABLE wanted_cars ADD COLUMN IF NOT EXISTS max_price INTEGER;
+            CREATE INDEX IF NOT EXISTS idx_wanted_user ON wanted_cars (user_id, is_active);
+        `,
+    },
+    {
+        name: '2026_01_inventory_unique',
+        sql: `
+            CREATE UNIQUE INDEX IF NOT EXISTS inventory_items_uidx ON inventory_items (inventory_id, car_id);
+            CREATE UNIQUE INDEX IF NOT EXISTS user_selected_groups_uidx ON user_selected_groups (user_id, group_id);
+        `,
+    },
+];
+
+function placeholders(count, offset) {
+    return Array.from({ length: count }, (_, i) => `$${offset + i + 1}`).join(', ');
+}
+
+async function runMigrations(client) {
+    await client.query('BEGIN');
     try {
-        await pool.query(createTablesSQL);
-        console.log('✅ [DB] PostgreSQL tables initialized');
-        return pool;
+        await client.query(`
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                name TEXT PRIMARY KEY,
+                applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        `);
+        for (const migration of MIGRATIONS) {
+            const applied = await client.query(
+                'SELECT 1 FROM schema_migrations WHERE name = $1',
+                [migration.name]
+            );
+            if (applied.rows.length > 0) continue;
+            await client.query(migration.sql);
+            await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [migration.name]);
+            console.log(`✅ [DB] Migration applied: ${migration.name}`);
+        }
+        await client.query('COMMIT');
     } catch (err) {
-        console.error('❌ [DB] Failed to initialize tables:', err.message);
+        await client.query('ROLLBACK');
         throw err;
     }
 }
 
-initDatabase().catch(err => {
-    console.error('❌ [DB] Fatal initialization error:', err);
-    process.exit(1);
-});
+let initPromise = null;
+
+/** Create the schema, run pending migrations, resolve with the pool. */
+function initDatabase() {
+    if (!initPromise) {
+        initPromise = (async () => {
+            await pool.query(createTablesSQL);
+            console.log('✅ [DB] PostgreSQL tables initialized');
+            const client = await pool.connect();
+            try {
+                await runMigrations(client);
+            } finally {
+                client.release();
+            }
+            return pool;
+        })().catch((err) => {
+            initPromise = null;
+            throw err;
+        });
+    }
+    return initPromise;
+}
+
+async function getReadyPool() {
+    await initDatabase();
+    return pool;
+}
 
 function generateTextHash(text) {
-    const crypto = require('crypto');
-    return crypto.createHash('sha256').update(text.normalize('NFC').toLowerCase().trim()).digest('hex');
+    return crypto.createHash('sha256').update(String(text || '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim()).digest('hex');
 }
 
+/** Normalize an identifier (email or phone) for lookup. */
+function normalizeIdentifier(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return raw;
+    if (raw.includes('@')) return raw.toLowerCase();
+    return raw.replace(/[^0-9]/g, '');
+}
+
+function normalizeJid(value) {
+    const digits = String(value || '').replace(/[^0-9]/g, '');
+    if (digits.length < 5) return null;
+    return `${digits}@s.whatsapp.net`;
+}
+
+function normalizePhone(value) {
+    const digits = String(value || '').replace(/[^0-9]/g, '');
+    return digits.length >= 5 ? digits : null;
+}
+
+// ---------------------------------------------------------------------------
+// Raw messages
+// ---------------------------------------------------------------------------
+
+/**
+ * Persist inbound messages. Each entry carries `source_user_id` (the account
+ * whose WhatsApp received it). Uniqueness is (message id, owner): the same
+ * group message seen by two linked accounts belongs to both of them.
+ */
 async function saveRawMessages(messages) {
-    if (!messages || messages.length === 0) return;
-    
-    const values = messages.map(msg => [
-        msg.whatsapp_msg_id,
-        msg.sender,
-        msg.time,
-        msg.timestamp,
-        msg.group,
-        msg.text,
-        JSON.stringify(msg.media_ids || []),
-        generateTextHash(msg.text),
-        false
-    ]);
-    
-    const placeholders = values.map((_, i) => 
-        `($${i * 9 + 1}, $${i * 9 + 2}, $${i * 9 + 3}, $${i * 9 + 4}, $${i * 9 + 5}, $${i * 9 + 6}, $${i * 9 + 7}, $${i * 9 + 8}, $${i * 9 + 9})`
-    ).join(', ');
-    
-    const flatParams = values.flat();
-    
-    await pool.query(`
-        INSERT INTO raw_messages (whatsapp_msg_id, sender, time, timestamp, group_id, text_content, media_ids, text_hash, processed)
-        VALUES ${placeholders}
-        ON CONFLICT (whatsapp_msg_id) DO NOTHING
-    `, flatParams);
+    if (!Array.isArray(messages) || messages.length === 0) return 0;
+
+    const values = messages
+        .filter((msg) => msg && msg.whatsapp_msg_id && msg.text != null)
+        .map((msg) => [
+            String(msg.whatsapp_msg_id),
+            msg.sender || 'unknown',
+            msg.time || new Date(Number(msg.timestamp || 0) * 1000).toISOString(),
+            Number(msg.timestamp) || Math.floor(Date.now() / 1000),
+            msg.group || null,
+            String(msg.text),
+            JSON.stringify(Array.isArray(msg.media_ids) ? msg.media_ids : []),
+            generateTextHash(msg.text),
+            false,
+            Number(msg.source_user_id) || 0,
+            msg.session_jid || null,
+            Boolean(msg.is_private),
+            msg.push_name || null,
+        ]);
+    if (values.length === 0) return 0;
+
+    const rows = values.map((_, i) => `(${placeholders(12, i * 12)})`).join(', ');
+
+    const result = await pool.query(
+        `INSERT INTO raw_messages
+            (whatsapp_msg_id, sender, time, timestamp, group_id, text_content, media_ids, text_hash, processed,
+             source_user_id, session_jid, is_private, push_name)
+         VALUES ${rows}
+         ON CONFLICT (whatsapp_msg_id, source_user_id) DO NOTHING`,
+        values.flat()
+    );
+    return result.rowCount;
 }
 
-async function getUnprocessedMessages(limit = 40) {
+async function getUnprocessedMessages(limit = 40, sourceUserId = null) {
     const res = await pool.query(
-        `SELECT * FROM raw_messages WHERE processed = FALSE ORDER BY timestamp ASC LIMIT $1`,
-        [limit]
+        `SELECT * FROM raw_messages
+         WHERE processed = FALSE AND source_user_id > 0
+           AND ($1::int IS NULL OR source_user_id = $1)
+         ORDER BY timestamp ASC LIMIT $2`,
+        [sourceUserId, limit]
     );
     return res.rows;
 }
 
-async function countUnprocessedMessages() {
-    const res = await pool.query(`SELECT COUNT(*) as count FROM raw_messages WHERE processed = FALSE`);
-    return parseInt(res.rows[0].count);
+/** Oldest unprocessed batch of a single owner, so one extraction serves one tenant. */
+async function nextUnprocessedBatch(limit = 40) {
+    const res = await pool.query(
+        `SELECT source_user_id FROM raw_messages
+         WHERE processed = FALSE AND source_user_id > 0
+         GROUP BY source_user_id
+         ORDER BY MIN(timestamp) ASC
+         LIMIT 1`
+    );
+    const ownerId = res.rows[0]?.source_user_id;
+    if (!ownerId) return { ownerId: null, messages: [] };
+    return { ownerId, messages: await getUnprocessedMessages(limit, ownerId) };
 }
 
-async function markMessagesAsProcessed(messageIds) {
+async function countUnprocessedMessages(sourceUserId = null) {
+    const res = await pool.query(
+        `SELECT COUNT(*)::int AS count FROM raw_messages
+         WHERE processed = FALSE AND ($1::int IS NULL OR source_user_id = $1)`,
+        [sourceUserId]
+    );
+    return res.rows[0].count;
+}
+
+async function markMessagesAsProcessed(messageIds, outcome = 'done') {
     if (!Array.isArray(messageIds) || messageIds.length === 0) return;
-    
-    const placeholders = messageIds.map((_, i) => `$${i + 1}`).join(', ');
+    const list = messageIds.map((id) => Number(id)).filter(Number.isInteger);
+    if (list.length === 0) return;
     await pool.query(
-        `UPDATE raw_messages SET processed = TRUE WHERE id IN (${placeholders})`,
-        messageIds
+        `UPDATE raw_messages SET processed = TRUE WHERE id IN (${placeholders(list.length, 0)})`,
+        list
     );
 }
 
-async function saveMediaAsset(filePath, fileType, sender, groupId, timestamp, whatsappMsgId) {
+async function saveMediaAsset(filePath, fileType, sender, groupId, timestamp, whatsappMsgId, extras = {}) {
     const res = await pool.query(
-        `INSERT INTO media_assets (file_path, file_type, sender, group_id, timestamp, whatsapp_msg_id)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-        [filePath, fileType, sender, groupId, timestamp, whatsappMsgId]
+        `INSERT INTO media_assets (file_path, file_type, sender, group_id, timestamp, whatsapp_msg_id, user_id, session_jid)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+        [filePath, fileType, sender, groupId, timestamp, whatsappMsgId, extras.userId || null, extras.sessionJid || null]
     );
     return res.rows[0].id;
 }
 
-async function saveToMediaQueue(msg, fileType) {
-    console.log(`[Media Queue] Queued for retry: ${fileType}`);
+// ---------------------------------------------------------------------------
+// Listings
+// ---------------------------------------------------------------------------
+
+/**
+ * Parse a price text ("4 500 000 FCFA", "12.5M", "12,5M") into an integer FCFA.
+ */
+function parsePrice(priceText) {
+    if (priceText == null) return null;
+    const compact = String(priceText).replace(/\s/g, '').replace(',', '.');
+    const millions = compact.match(/(\d+(?:\.\d+)?)\s*m/i);
+    if (millions) return Math.round(parseFloat(millions[1]) * 1000000);
+    const match = compact.match(/(\d+)/);
+    return match ? parseInt(match[1], 10) : null;
 }
 
-async function saveFormulatedMessages(extractedCars, rawMessages, userId = 1) {
-    if (!extractedCars || extractedCars.length === 0) return;
-    
-    for (const car of extractedCars) {
-        const parts = car.split('|');
-        const type = parts[1]?.trim() || 'VENTE';
-        const model = parts[2]?.trim() || 'Unknown';
-        const phone = parts[3]?.trim() || 'Unknown';
-        const year = parts[4]?.trim() || null;
-        const priceText = parts[5]?.trim() || 'N/A';
-        const city = parts[6]?.trim() || 'N/A';
-        const characteristics = parts[7]?.trim() || 'N/A';
-        
-        const priceMatch = priceText.replace(/\s/g, '').match(/(\d+)/);
-        const price = priceMatch ? parseInt(priceMatch[1]) : null;
-        
-        await pool.query(
-            `INSERT INTO cars 
-            (type, model, year, price, price_text, city, characteristics, condition, user_id, sender_jid)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-            [type, model, year, price, priceText, city, characteristics, 'O.C', userId, phone]
+function parseCarLine(line) {
+    if (typeof line !== 'string') return null;
+    const parts = line.split('|').map((p) => p.trim());
+    // [time] | [type] | phone | model | year | price | city | characteristics | COMM: x | [Sources: MSG_001, MSG_002]
+    if (parts.length < 10) return null;
+    const type = (parts[1] || '').replace(/[\[\]]/g, '').toUpperCase();
+    if (type !== 'VENTE' && type !== 'ACHAT') return null;
+    const model = (parts[3] || '').trim();
+    if (model.length < 2) return null;
+    const sources = (parts[9].match(/MSG_\d+/g) || []).map((s) => s.replace('MSG_', ''));
+    return {
+        type,
+        phone: parts[2],
+        model: model.toUpperCase(),
+        brand: (model.trim().split(/\s+/)[0] || '').toUpperCase(),
+        year: parts[4] && /^\d{4}$/.test(parts[4]) ? parts[4] : (parts[4] || null),
+        price_text: parts[5],
+        city: parts[6],
+        characteristics: parts[7],
+        commission: (parts[8] || '').replace(/^COMM:\s*/i, ''),
+        sources,
+        raw_line: line,
+    };
+}
+
+/**
+ * Persist extracted listings for one owner. One `cars` row per (owner,
+ * content): the same vehicle seen by two accounts is listed for both.
+ * `matchCb` receives each inserted row for alert / platform matching.
+ */
+async function saveFormulatedMessages(extractedCars, rawMessages, userId, matchCb = null) {
+    if (!Array.isArray(extractedCars) || extractedCars.length === 0 || !userId) return [];
+    const byIndex = new Map(rawMessages.map((m, i) => [String(i + 1), m]));
+    const inserted = [];
+
+    for (const raw of extractedCars) {
+        const parsed = parseCarLine(raw);
+        if (!parsed) continue;
+        const sources = parsed.sources.length ? parsed.sources : [String(rawMessages[0]?.id)];
+        const sourceRows = sources.map((s) => byIndex.get(s)).filter(Boolean);
+        const contentHash = generateTextHash(`${parsed.type}|${parsed.model}|${parsed.year}|${parsed.price_text}|${parsed.city}`);
+        const mediaIds = [...new Set(sourceRows.flatMap((m) => (Array.isArray(m.media_ids) ? m.media_ids : JSON.parse(m.media_ids || '[]'))))];
+        const phone = parsed.phone.replace(/[^0-9+]/g, '') || sourceRows[0]?.sender || null;
+
+        // Same content already listed for this owner: a repost of the same ad
+        // (or the same message delivered twice) must not duplicate the row.
+        const seen = await pool.query(
+            `SELECT 1 FROM cars WHERE content_hash = $1 AND source_user_id = $2 LIMIT 1`,
+            [contentHash, userId]
         );
+        if (seen.rows.length > 0) continue;
+
+        const result = await pool.query(
+            `INSERT INTO cars
+                (type, model, brand, year, price, price_text, city, characteristics, commission, condition,
+                 user_id, source_user_id, sender_jid, phone, group_id, raw_message_ids, media_ids, content_hash, is_direct, is_sold)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12, $13, $14, $15, $16, $17, FALSE, FALSE)
+             RETURNING *`,
+            [
+                parsed.type, parsed.model, parsed.brand, parsed.year, parsePrice(parsed.price_text), parsed.price_text,
+                parsed.city, parsed.characteristics, parsed.commission || null, 'O.C',
+                userId, phone, parsed.phone,
+                sourceRows[0]?.group_id || null,
+                JSON.stringify(sourceRows.map((m) => m.id)),
+                JSON.stringify(mediaIds),
+                contentHash,
+            ]
+        );
+        if (result.rows[0]) inserted.push(result.rows[0]);
     }
+
+    if (matchCb) for (const car of inserted) await matchCb(car);
+    return inserted;
 }
 
+// ---------------------------------------------------------------------------
+// Advisory locks: the extraction runs once at a time, across processes.
+// ---------------------------------------------------------------------------
 async function acquireLock(lockName) {
-    return true;
+    const res = await pool.query(`SELECT pg_try_advisory_lock(hashtext($1)) AS ok`, [lockName]);
+    return res.rows[0].ok === true;
 }
 
-async function releaseLock(lockName) {}
+async function releaseLock(lockName) {
+    await pool.query(`SELECT pg_advisory_unlock(hashtext($1))`, [lockName]);
+}
+
+// Keep the historical behaviour: a database that cannot be initialised
+// stops the process instead of letting every request fail later. Tests and
+// pure helpers opt out with KARS_SKIP_DB_INIT=1.
+if (process.env.KARS_SKIP_DB_INIT !== '1') initDatabase().catch((err) => {
+    console.error('❌ [DB] Fatal initialization error:', err.message);
+    process.exit(1);
+});
 
 module.exports = {
     pool,
+    initDatabase,
+    getReadyPool,
+    placeholders,
     saveRawMessages,
     getUnprocessedMessages,
+    nextUnprocessedBatch,
     countUnprocessedMessages,
     markMessagesAsProcessed,
     saveMediaAsset,
-    saveToMediaQueue,
     saveFormulatedMessages,
+    parseCarLine,
+    parsePrice,
+    generateTextHash,
+    normalizeIdentifier,
+    normalizeJid,
+    normalizePhone,
     acquireLock,
     releaseLock,
-    generateTextHash
 };

@@ -1,7 +1,8 @@
 // src/brain/gemini.js
 const axios = require('axios');
 
-const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite-preview:generateContent';
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite-preview';
+const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
 async function askAI(context, prompt, isJson = false) {
     try {
@@ -47,21 +48,18 @@ async function askAI(context, prompt, isJson = false) {
 }
 
 /**
- * On garde la même interface pour les embeddings.
- * Note : Pour la cohérence du RAG, il est CRUCIAL d'utiliser le même modèle d'embedding (local)
- * que celui utilisé pour indexer les techniques dans ChromaDB.
+ * LLM output validation: the model answers with a JSON object whose
+ * `extracted_cars` must be an array of strings. Anything else is a
+ * model error and yields no listing rather than garbage rows.
  */
-async function getEmbedding(text) {
-    try {
-        const response = await axios.post(
-            'http://localhost:8001/embed',
-            { text }
-        );
-        return response.data.embedding;
-    } catch (error) {
-        console.error('Erreur Local Embedding Server (localhost:8001):', error.message);
-        return Array(384).fill(0); // Fallback zero vector
-    }
+function validateAiJson(text) {
+    let clean = String(text || '').trim();
+    if (clean.startsWith('```')) clean = clean.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '');
+    const data = JSON.parse(clean);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('IA: objet JSON attendu');
+    const cars = data.extracted_cars;
+    if (cars !== undefined && !Array.isArray(cars)) throw new Error('IA: extracted_cars doit être un tableau');
+    return { cars: Array.isArray(cars) ? cars.filter((c) => typeof c === 'string') : [], meta: data };
 }
 
-module.exports = { askAI, getEmbedding };
+module.exports = { askAI, validateAiJson, GEMINI_MODEL };

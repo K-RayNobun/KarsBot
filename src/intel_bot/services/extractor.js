@@ -1,5 +1,6 @@
-const { askAI } = require('../../shared/utils/gemini');
 const { SCHEMA_INSTRUCTION } = require('./prompts');
+const { askAI, validateAiJson } = require('../../shared/utils/gemini');
+const { parseCarLine } = require('../../shared/database/main_db');
 
 async function extractCarData(messagesChunk) {
     // Input validation: ensure messagesChunk is a non-empty array
@@ -40,38 +41,23 @@ async function extractCarData(messagesChunk) {
     }
 
     try {
-        // Clean the response if it has markdown ticks
-        let cleanJson = resultText.trim();
-        if (cleanJson.startsWith('```json')) {
-            cleanJson = cleanJson.replace(/^```json\n?/, '').replace(/\n?```$/, '');
-        } else if (cleanJson.startsWith('```')) {
-            cleanJson = cleanJson.replace(/^```\n?/, '').replace(/\n?```$/, '');
+        const { cars, meta } = validateAiJson(resultText);
+        if (meta.start_time && meta.end_time) {
+            console.log(`📊 [Batch Meta] Plage couverte: ${meta.start_time} - ${meta.end_time}`);
         }
-        
-        const data = JSON.parse(cleanJson);
-        
-        // Log the new metadata
-        if (data.start_time && data.end_time) {
-            console.log(`📊 [Batch Meta] Plage couverte: ${data.start_time} - ${data.end_time}`);
+        if (Array.isArray(meta.irrelevant_conversations) && meta.irrelevant_conversations.length > 0) {
+            console.log(`🧹 [Batch Meta] ${meta.irrelevant_conversations.length} messages ignorés (chitchat).`);
         }
-        if (data.irrelevant_conversations && data.irrelevant_conversations.length > 0) {
-            console.log(`🧹 [Batch Meta] ${data.irrelevant_conversations.length} messages ignorés (chitchat).`);
-        }
-
-        // Return the extracted cars array
-        if (data.extracted_cars && Array.isArray(data.extracted_cars)) {
-            return data.extracted_cars;
-        } else {
-            console.warn("⚠️ 'extracted_cars' manquant dans l'objet JSON.");
-            return [];
-        }
+        // Drop here what could never be persisted (malformed lines) so the
+        // count logged is the count that reaches the database.
+        return cars.filter((line) => parseCarLine(line));
     } catch (e) {
         console.error("❌ Erreur de parsing JSON depuis l'IA :", e.message);
-        console.log("Texte brut généré:", resultText);
         return [];
     }
 }
 
 module.exports = {
-    extractCarData
+    extractCarData,
+    validateAiJson
 };
