@@ -773,7 +773,7 @@ function initialLanguage() {
   try {
     const stored = localStorage.getItem('language');
     const user = JSON.parse(localStorage.getItem('user') || 'null');
-    return normalizeLang(user?.language || stored || navigator.language || DEFAULT_LANG);
+    return normalizeLang(user?.language || stored || DEFAULT_LANG);
   } catch {
     return DEFAULT_LANG;
   }

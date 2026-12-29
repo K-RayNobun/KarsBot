@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from './lib/auth.jsx';
+import { AuthProvider, useAuth } from './lib/auth.jsx';
 import { createSocket } from './lib/socket';
 import ProtectedRoute from './components/ProtectedRoute';
 import Navbar from './components/Navbar';
@@ -79,6 +79,7 @@ function AppShell() {
 
 export default function App() {
   return (
+    <AuthProvider>
     <BrowserRouter>
       <Routes>
         <Route path="/onboarding" element={<OnboardingGate><AuthSelector /></OnboardingGate>} />
@@ -102,5 +103,6 @@ export default function App() {
       </Routes>
       <Toaster position="bottom-right" containerStyle={{ fontSize: 14 }} />
     </BrowserRouter>
+    </AuthProvider>
   );
 }

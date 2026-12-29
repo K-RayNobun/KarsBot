@@ -10,8 +10,10 @@ async function askAI(context, prompt, isJson = false) {
         if (!apiKey) throw new Error("GEMINI_API_KEY manquante");
 
         const startTime = Date.now();
+        // The key travels in a header, never in the URL (URLs end up in logs
+        // and proxies).
         const response = await axios.post(
-            `${GEMINI_URL}?key=${apiKey}`,
+            GEMINI_URL,
             {
                 system_instruction: {
                     parts: [{ text: context }]
@@ -29,7 +31,7 @@ async function askAI(context, prompt, isJson = false) {
                 }
             },
             {
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
                 timeout: 120000 // 120 seconds timeout for large batches
             }
         );
