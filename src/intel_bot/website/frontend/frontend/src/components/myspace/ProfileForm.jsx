@@ -26,9 +26,13 @@ export default function ProfileForm({ colorMode, setColorMode, uiMode, setUiMode
       share_consent: form.share_consent,
     }));
     if (ok) {
-      setUser(data);
+      const updated = data.data;
+      setUser(updated);
+      const lang = updated.language || 'fr';
+      // Same trace as the navbar toggle, so the choice survives a reload.
+      localStorage.setItem('language', lang);
+      i18n.changeLanguage(lang);
       toast.success(t('profile.saved'));
-      i18n.changeLanguage(data.language || 'fr');
     }
   };
 

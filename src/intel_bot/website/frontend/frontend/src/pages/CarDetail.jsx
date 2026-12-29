@@ -23,7 +23,7 @@ export default function CarDetail() {
   const { user } = useAuth();
   const [confirmSold, setConfirmSold] = useState(false);
   const { run, pending } = useAsync();
-  const { data: car, loading, error, reload } = useApi(() => api.get(`/ads/${id}`, { silent: true }), [id]);
+  const { data: car, loading, error, reload } = useApi(() => api.get(`/ads/${id}`, { silent: true }).then((r) => r.data), [id]);
 
   useEffect(() => { setConfirmSold(false); }, [id]);
 

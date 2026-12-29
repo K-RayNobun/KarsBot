@@ -11,7 +11,7 @@ export default function ManualListingForm() {
   const { tier } = useTiers();
   const { run, pending } = useAsync();
   const [form, setForm] = useState(emptyForm);
-  const inventories = useApi(() => api.get('/inventories', { silent: true }), []);
+  const inventories = useApi(() => api.get('/inventories', { silent: true }).then((r) => r.data), []);
 
   const maxStock = tier?.maxStock ?? null;
   const noStock = maxStock === 0;

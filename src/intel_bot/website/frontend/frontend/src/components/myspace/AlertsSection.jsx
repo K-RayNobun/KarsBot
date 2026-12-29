@@ -95,7 +95,7 @@ function WantedForm({ wanted, reload }) {
 export default function AlertsSection({ onUnread }) {
   const { t } = useTranslation();
   const { run, pending } = useAsync();
-  const { data, loading, error, reload } = useApi(() => api.get('/alerts', { silent: true }), []);
+  const { data, loading, error, reload } = useApi(() => api.get('/alerts', { silent: true }).then((r) => r.data), []);
 
   useRefreshListener(['alerts', 'notifications'], reload);
 

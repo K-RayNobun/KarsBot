@@ -773,7 +773,8 @@ function initialLanguage() {
   try {
     const stored = localStorage.getItem('language');
     const user = JSON.parse(localStorage.getItem('user') || 'null');
-    return normalizeLang(user?.language || stored || DEFAULT_LANG);
+    // The explicit choice (navbar toggle or profile) wins over the account value.
+    return normalizeLang(stored || user?.language || DEFAULT_LANG);
   } catch {
     return DEFAULT_LANG;
   }

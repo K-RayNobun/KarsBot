@@ -14,7 +14,7 @@ export default function InventoriesSection() {
   const { t } = useTranslation();
   const [form, setForm] = useState({ name: '', description: '' });
   const [toDelete, setToDelete] = useState(null);
-  const { data, loading, error, reload } = useApi(() => api.get('/inventories', { silent: true }), []);
+  const { data, loading, error, reload } = useApi(() => api.get('/inventories', { silent: true }).then((r) => r.data), []);
   const { run, pending } = useAsync();
 
   const list = Array.isArray(data) ? data : [];

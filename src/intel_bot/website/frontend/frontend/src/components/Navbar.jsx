@@ -107,6 +107,11 @@ export default function Navbar({ onLogout }) {
   const changeLanguage = (lng) => {
     i18n.changeLanguage(lng);
     localStorage.setItem('language', lng);
+    // Keep the cached account in step, otherwise its stale value would win on reload.
+    try {
+      const cached = JSON.parse(localStorage.getItem('user') || 'null');
+      if (cached) { cached.language = lng; localStorage.setItem('user', JSON.stringify(cached)); }
+    } catch { /* ignore malformed cache */ }
     if (user && !user.isVisitor) api.patch('/me', { language: lng }, { silent: true }).catch(() => {});
   };
 

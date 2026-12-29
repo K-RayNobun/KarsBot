@@ -54,9 +54,15 @@ export function useRefreshListener(scopes, callback) {
 }
 
 export function useMounted() {
+  // Re-armed on (re)mount: StrictMode runs mount > cleanup > mount in
+  // development, and a cleanup-only effect would leave the flag false forever,
+  // freezing every form button on "pending" after a failed submit.
   const ref = useRef(true);
-  useEffect(() => () => {
-    ref.current = false;
+  useEffect(() => {
+    ref.current = true;
+    return () => {
+      ref.current = false;
+    };
   }, []);
   return ref;
 }

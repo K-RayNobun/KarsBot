@@ -61,4 +61,9 @@ export const LEAD_STATUSES = ['NEW', 'INTERESTED', 'CONTACTED', 'IGNORED', 'LOST
 export const leadStatusLabel = (status) => i18n.t(`lead.${status}`);
 export const tierLabel = (tier) => (tier ? i18n.t(`tier.${tier}`) : '');
 export const postTypeLabel = (type) => i18n.t(`place.type.${type}`);
-export const statusLabel = (status) => i18n.t(`wa.status.${status}`);
+/** Label of a session status; an unknown value is shown as-is instead of a raw key. */
+export function statusLabel(status) {
+  if (!status) return '—';
+  const key = `wa.status.${status}`;
+  return i18n.exists(key) ? i18n.t(key) : String(status);
+}
