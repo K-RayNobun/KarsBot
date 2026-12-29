@@ -26,7 +26,7 @@ export default function AuthForm({ type }) {
       : { identifier: form.identifier.trim(), password: form.password };
     const { ok, data, error: err } = await run(() => api.post(isSignup ? '/register' : '/login', body, { silent: true }));
     if (ok) {
-      signIn(data.token, data.user);
+      signIn(data.data.token, data.data.user);
       navigate('/onboarding/sync');
       return;
     }

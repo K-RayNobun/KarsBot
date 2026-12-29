@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import { AuthProvider, useAuth } from './lib/auth.jsx';
 import { createSocket } from './lib/socket';
+import { getToken } from './lib/api';
 import ProtectedRoute from './components/ProtectedRoute';
 import Navbar from './components/Navbar';
 import AuthSelector from './components/AuthSelector';
@@ -23,10 +24,14 @@ import NotFound from './pages/NotFound';
 
 const PUBLIC_AUTH_ROUTES = /^\/onboarding(\/(login|signup))?$/;
 
-/** Auth screens: a signed-in user is sent to the registry. */
+/** Auth screens: a user who arrives already signed in is sent to the registry.
+ *  A token obtained on this screen (login / signup / visitor) does not redirect
+ *  here: the form navigates to the WhatsApp step itself. */
 function OnboardingGate({ children }) {
   const { isAuthenticated } = useAuth();
-  return isAuthenticated ? <Navigate to="/" replace /> : children;
+  const arrivalToken = useRef(getToken());
+  if (isAuthenticated && getToken() === arrivalToken.current) return <Navigate to="/" replace />;
+  return children;
 }
 
 /** Frame of the authenticated area: theme, navbar, realtime socket, scroll reset. */

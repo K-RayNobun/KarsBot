@@ -18,7 +18,7 @@ export default function AuthSelector() {
     setError('');
     const { ok, data, error: err } = await run(() => api.post('/visitor-login', {}, { silent: true }));
     if (ok) {
-      signIn(data.token, data.user);
+      signIn(data.data.token, data.data.user);
       navigate('/onboarding/sync');
       return;
     }
