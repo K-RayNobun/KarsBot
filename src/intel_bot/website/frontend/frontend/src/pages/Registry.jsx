@@ -9,7 +9,8 @@ import { EmptyState, ErrorState } from '../components/Feedback';
 import { NumberInput, SelectInput } from '../components/FormFields';
 
 const PAGE_SIZE = 24;
-const ADVANCED_KEYS = ['city', 'brand', 'minPrice', 'maxPrice', 'minYear', 'maxYear'];
+const ADVANCED_KEYS = ['city', 'brand', 'minPrice', 'maxPrice', 'minYear', 'maxYear', 'badge'];
+const BADGE_FILTERS = [['', 'badge.all'], ['new', 'badge.NEW'], ['opportunity', 'badge.UNDER'], ['flash', 'badge.FLASH'], ['urgent', 'badge.URGENT'], ['mine', 'badge.MINE']];
 
 const SORTS = ['recent', 'price_asc', 'price_desc'];
 
@@ -31,6 +32,7 @@ export default function Registry() {
     minYear: sp.get('minYear') || '',
     maxYear: sp.get('maxYear') || '',
     sort: SORTS.includes(sp.get('sort')) ? sp.get('sort') : 'recent',
+    badge: sp.get('badge') || '',
     page: Math.max(1, parseInt(sp.get('page') || '1', 10) || 1),
   }), [sp]);
 
@@ -52,24 +54,24 @@ export default function Registry() {
     if (params.q !== debouncedQ) setQInput(params.q);
   }, [params.q]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const { type, q, city, brand, minPrice, maxPrice, minYear, maxYear, sort, page } = params;
+  const { type, q, city, brand, minPrice, maxPrice, minYear, maxYear, sort, page, badge } = params;
   const { data, loading, error, reload } = useApi(
-    () => api.get('/ads', { params: { type, q: q || undefined, city: city || undefined, brand: brand || undefined, minPrice: minPrice || undefined, maxPrice: maxPrice || undefined, minYear: minYear || undefined, maxYear: maxYear || undefined, sort, page, limit: PAGE_SIZE } }).then((r) => r.data),
-    [type, q, city, brand, minPrice, maxPrice, minYear, maxYear, sort, page]
+    () => api.get('/ads', { params: { type, q: q || undefined, city: city || undefined, brand: brand || undefined, minPrice: minPrice || undefined, maxPrice: maxPrice || undefined, minYear: minYear || undefined, maxYear: maxYear || undefined, sort, page, limit: PAGE_SIZE, badge: badge || undefined } }).then((r) => r.data),
+    [type, q, city, brand, minPrice, maxPrice, minYear, maxYear, sort, page, badge]
   );
   const facets = useApi(() => api.get('/ads/facets', { silent: true }).then((r) => r.data), []);
   useRefreshListener(['ads'], () => reload());
 
-  const hasFilters = Boolean(q || city || brand || minPrice || maxPrice || minYear || maxYear || sort !== 'recent');
+  const hasFilters = Boolean(q || city || brand || minPrice || maxPrice || minYear || maxYear || sort !== 'recent' || badge);
   const reset = () => {
     setQInput('');
-    setParams({ q: '', city: '', brand: '', minPrice: '', maxPrice: '', minYear: '', maxYear: '', sort: 'recent', page: 1 });
+    setParams({ q: '', city: '', brand: '', minPrice: '', maxPrice: '', minYear: '', maxYear: '', sort: 'recent', page: 1, badge: '' });
   };
 
   const exportCsv = async () => {
     setExporting(true);
     try {
-      const qs = new URLSearchParams({ type, q, city, brand, minPrice, maxPrice, minYear, maxYear, sort });
+      const qs = new URLSearchParams({ type, q, city, brand, minPrice, maxPrice, minYear, maxYear, sort, badge });
       ADVANCED_KEYS.concat(['q']).forEach((k) => { if (!qs.get(k)) qs.delete(k); });
       await downloadCsv(`/ads/export?${qs.toString()}`, `kars-${type.toLowerCase()}-${new Date().toISOString().slice(0, 10)}.csv`);
     } finally {
@@ -137,6 +139,15 @@ export default function Registry() {
           </button>
         </div>
 
+        <div className="kars-chips kars-chips--filters" role="group" aria-label={t('registry.badge_filter')}>
+          {BADGE_FILTERS.map(([value, key]) => (
+            <button key={value} type="button" className={`kars-chip-btn ${badge === value ? 'active' : ''}`} aria-pressed={badge === value}
+              onClick={() => setParams({ badge: value, page: 1 })}>{t(key)}</button>
+          ))}
+        </div>
+        {data?.expanded?.length > 0 && (
+          <p className="kars-muted kars-hint">{t('registry.expanded', { words: data.expanded.join(', ') })}</p>
+        )}
         <div className="kars-row kars-row--between kars-toolbar">
           <p className="kars-muted" aria-live="polite">{loading ? t('common.loading') : t('registry.results', { count: total })}</p>
           <div className="kars-row">

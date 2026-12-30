@@ -67,3 +67,24 @@ export function statusLabel(status) {
   const key = `wa.status.${status}`;
   return i18n.exists(key) ? i18n.t(key) : String(status);
 }
+
+/** Gallery badges as the API sends them (computed server-side); legacy fallback on the dates. */
+export const BADGES = ['NEW', 'OPPORTUNITY', 'FLASH', 'URGENT', 'SOLD', 'DEMAND', 'MINE'];
+export function carBadges(car) {
+  if (Array.isArray(car?.badges)) return car.badges;
+  const out = [];
+  if (car?.is_sold) out.push('SOLD');
+  else {
+    if (car?.type === 'ACHAT') out.push('DEMAND');
+    if (isNew(car?.created_at) && car?.type === 'VENTE') out.push('NEW');
+  }
+  return out;
+}
+export const badgeLabel = (badge) => i18n.t(`badge.${badge}`);
+export const badgeClass = (badge) => `kars-tag kars-tag--${badge.toLowerCase()}`;
+/** Where a price sits against the market quote, in percent (null without a quote). */
+export function quoteDelta(car) {
+  if (!car?.quote?.median || !car?.price) return null;
+  return Math.round(((Number(car.price) - Number(car.quote.median)) / Number(car.quote.median)) * 100);
+}
+export const tierKey = (tier) => `tier.${String(tier || '').toUpperCase()}`;

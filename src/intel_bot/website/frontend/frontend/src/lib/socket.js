@@ -40,5 +40,33 @@ export function createSocket() {
       icon: '🤝', duration: 6000, onClick: () => p?.post_id && go(`/place/${p.post_id}/proposals`),
     });
   });
+  // The live hub: one event pushes the feed, the rare ones also as a toast.
+  let lastToastAt = 0;
+  const TOAST_TYPES = new Set(['CAR_SOLD', 'FLASH_DECLARED', 'OPPORTUNITY_DETECTED', 'URGENT_DECLARED', 'MEMBER_JOINED']);
+  socket.on('NEW_ACTIVITY', (ev) => {
+    notifyRefresh('hub');
+    window.dispatchEvent(new CustomEvent('kars:activity', { detail: ev }));
+    if (!ev || ev.is_mine || !TOAST_TYPES.has(ev.type)) return;
+    const now = Date.now();
+    if (now - lastToastAt < 45000) return; // one toast of activity at most every 45 s
+    lastToastAt = now;
+    const who = ev.actor_name || '';
+    const model = ev.car_model || ev.model || '';
+    const text = {
+      CAR_SOLD: i18n.t('toast.sold', { who, model }),
+      FLASH_DECLARED: i18n.t('toast.flash', { who, model }),
+      OPPORTUNITY_DETECTED: i18n.t('toast.opportunity', { model, pct: Math.abs(ev.delta_pct || 0) }),
+      URGENT_DECLARED: i18n.t('toast.urgent', { who, model }),
+      MEMBER_JOINED: i18n.t('toast.joined', { who }),
+    }[ev.type];
+    toast(text, { icon: '⚡', duration: 5000, onClick: () => ev.car_id && go(`/car/${ev.car_id}`) });
+  });
+  socket.on('NEW_HUB_PROMO', (p) => {
+    notifyRefresh('hub');
+    toast(i18n.t('toast.hub_promo', { model: p?.model || '', price: p?.price_text || '' }), { icon: '📣', duration: 6000, onClick: () => p?.car_id && go(`/car/${p.car_id}`) });
+  });
+  socket.on('SOLD_DECLARED', () => {
+    notifyRefresh('ads'); notifyRefresh('hub');
+  });
   return socket;
 }

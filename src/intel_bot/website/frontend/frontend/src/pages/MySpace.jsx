@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useOutletContext } from 'react-router-dom';
-import { LogOut } from 'lucide-react';
+import { Link, useNavigate, useOutletContext } from 'react-router-dom';
+import { Activity, LogOut, Send } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api';
 import { useApi, useRefreshListener } from '../lib/hooks';
@@ -11,6 +11,7 @@ import InventoriesSection from '../components/myspace/InventoriesSection';
 import AlertsSection from '../components/myspace/AlertsSection';
 import ManualListingForm from '../components/myspace/ManualListingForm';
 import ProfileForm from '../components/myspace/ProfileForm';
+import SubscriptionCard from '../components/SubscriptionCard';
 
 const TABS = [
   { key: 'overview', label: 'myspace.tab.overview' },
@@ -31,7 +32,7 @@ export default function MySpace() {
   const active = tabs.some((x) => x.key === tab) ? tab : 'overview';
 
   const stats = useApi(() => api.get('/me/stats', { silent: true }).then((r) => r.data), []);
-  useRefreshListener(['ads', 'alerts', 'notifications', 'place', 'inventories'], stats.reload);
+  useRefreshListener(['ads', 'alerts', 'notifications', 'place', 'inventories', 'hub'], stats.reload);
 
   useEffect(() => {
     refreshUser();
@@ -71,6 +72,13 @@ export default function MySpace() {
       {active === 'overview' && (
         <div className="kars-stack-page">
           <StatsCards stats={stats.data} />
+          {!isVisitor && <SubscriptionCard />}
+          {!isVisitor && (
+            <div className="kars-row kars-actions kars-myspace-cta">
+              <Link to="/publier" className="lux-btn lux-btn-primary"><Send size={18} aria-hidden="true" /> {t('publish.title')}</Link>
+              <Link to="/hub" className="lux-btn"><Activity size={18} aria-hidden="true" /> {t('nav.hub')}</Link>
+            </div>
+          )}
           <WhatsAppCard />
           <AlertsSection />
         </div>

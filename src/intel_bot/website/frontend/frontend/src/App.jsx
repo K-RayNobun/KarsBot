@@ -16,6 +16,9 @@ import CarDetail from './pages/CarDetail';
 import MySpace from './pages/MySpace';
 import InventoryDetail from './pages/InventoryDetail';
 import Place from './pages/Place';
+import Hub from './pages/Hub';
+import Publish from './pages/Publish';
+import Sales from './pages/Sales';
 import PlacePost from './pages/PlacePost';
 import PlaceProposals from './pages/PlaceProposals';
 import FAQ from './pages/FAQ';
@@ -99,6 +102,9 @@ export default function App() {
           <Route path="/myspace" element={<MySpace />} />
           <Route path="/inventory/:id" element={<InventoryDetail />} />
           <Route path="/place" element={<Place />} />
+          <Route path="/hub" element={<Hub />} />
+          <Route path="/publier" element={<Publish />} />
+          <Route path="/sales" element={<Sales />} />
           <Route path="/place/:id" element={<PlacePost />} />
           <Route path="/place/:id/proposals" element={<PlaceProposals />} />
           <Route path="/faq" element={<FAQ />} />

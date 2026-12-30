@@ -2,16 +2,21 @@ import { Link } from 'react-router-dom';
 import { Car, MapPin } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { mediaUrl } from '../lib/api';
-import { conditionLabel, formatMoney, isNew } from '../lib/format';
+import { badgeClass, badgeLabel, carBadges, conditionLabel, formatMoney, quoteDelta } from '../lib/format';
 import { Skeleton } from './Feedback';
 
-function Badges({ car }) {
+export function Badges({ car, showMine = false }) {
   const { t } = useTranslation();
+  const badges = carBadges(car).filter((b) => showMine || b !== 'MINE');
   return (
     <div className="kars-badges">
-      {car.type === 'ACHAT' && <span className="kars-tag kars-tag--demand">{t('registry.type.ACHAT')}</span>}
-      {car.is_sold && <span className="kars-tag kars-tag--sold">{t('car.sold')}</span>}
-      {!car.is_sold && isNew(car.created_at) && <span className="kars-tag kars-tag--new">{t('car.new')}</span>}
+      {badges.map((b) => (
+        <span key={b} className={badgeClass(b)}>
+          {b === 'OPPORTUNITY' && car.price && car.quote?.median
+            ? t('badge.OPPORTUNITY', { pct: Math.abs(quoteDelta(car)) })
+            : badgeLabel(b)}
+        </span>
+      ))}
     </div>
   );
 }

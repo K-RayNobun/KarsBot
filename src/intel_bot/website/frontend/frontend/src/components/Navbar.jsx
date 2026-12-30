@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { Bell, Languages, LogOut } from 'lucide-react';
+import SubscriptionCard from './SubscriptionCard';
 import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth.jsx';
@@ -10,6 +11,7 @@ import Modal from './Modal';
 
 const NAV_ITEMS = [
   { to: '/', key: 'nav.home', end: true },
+  { to: '/hub', key: 'nav.hub' },
   { to: '/place', key: 'nav.place' },
   { to: '/myspace', key: 'nav.myspace' },
   { to: '/faq', key: 'nav.faq' },
@@ -149,6 +151,7 @@ export default function Navbar({ onLogout }) {
         </ul>
 
         <div className="kars-nav-actions">
+          {user && !user.isVisitor && <SubscriptionCard compact />}
           <Link to="/myspace" className="kars-icon-btn kars-bell" aria-label={bellLabel} title={bellLabel}>
             <Bell size={20} aria-hidden="true" />
             {unread > 0 && <span className="kars-badge" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}

@@ -67,7 +67,7 @@ function WantedForm({ wanted, reload }) {
         ))}
       </ul>
       {full ? (
-        <p className="kars-hint">{t('alerts.slots_full', { max: maxSlots })}</p>
+        <p className="kars-hint">{t('alerts.slots_full', { max: maxSlots, count: maxSlots })}</p>
       ) : (
         <form className="kars-form kars-form--inline" onSubmit={create}>
           <TextInput label={t('alerts.model')} value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder="Toyota Rav4" required maxLength={120} />
