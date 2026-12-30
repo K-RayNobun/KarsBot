@@ -4,15 +4,20 @@ const { pool } = require('../../shared/database/main_db');
 require('dotenv').config();
 
 const TIER_CONFIGS = {
-    OBSERVER: { maxStock: 0, maxCheckWeek: 3, maxAlertSlots: 1, alertDelayMinutes: 180, maxPostDay: 0, groupeDynamic: false, demandeHistoryDays: 1, detailsScope: 'none' },
-    ASSOCIATE: { maxStock: 10, maxCheckWeek: 10, maxAlertSlots: 2, alertDelayMinutes: 60, maxPostDay: 3, groupeDynamic: false, demandeHistoryDays: 3, detailsScope: 'own' },
-    SYNDICATE: { maxStock: null, maxCheckWeek: 200, maxAlertSlots: 5, alertDelayMinutes: 0, maxPostDay: null, groupeDynamic: true, demandeHistoryDays: 30, detailsScope: 'global' },
+    OBSERVER: { maxStock: 0, maxCheckWeek: 3, maxAlertSlots: 1, alertDelayMinutes: 180, maxPostDay: 0, groupeDynamic: false, demandeHistoryDays: 1, detailsScope: 'none', demandDelayMinutes: 1440, hubCars: 0, maxGroups: 0 },
+    ASSOCIATE: { maxStock: 10, maxCheckWeek: 10, maxAlertSlots: 2, alertDelayMinutes: 60, maxPostDay: 3, groupeDynamic: false, demandeHistoryDays: 3, detailsScope: 'own', demandDelayMinutes: 360, hubCars: 2, maxGroups: 5 },
+    BROKER: { maxStock: 30, maxCheckWeek: 50, maxAlertSlots: 5, alertDelayMinutes: 30, maxPostDay: 10, groupeDynamic: false, demandeHistoryDays: 15, detailsScope: 'own', demandDelayMinutes: 60, hubCars: 5, maxGroups: 8 },
+    PREMIUM: { maxStock: 100, maxCheckWeek: 200, maxAlertSlots: 15, alertDelayMinutes: 0, maxPostDay: 30, groupeDynamic: false, demandeHistoryDays: 30, detailsScope: 'global', demandDelayMinutes: 0, hubCars: 10, maxGroups: 12 },
+    SYNDICATE: { maxStock: null, maxCheckWeek: 200, maxAlertSlots: 5, alertDelayMinutes: 0, maxPostDay: null, groupeDynamic: true, demandeHistoryDays: 30, detailsScope: 'global', demandDelayMinutes: 0, hubCars: null, maxGroups: null },
 };
+
+const TIERS = Object.keys(TIER_CONFIGS);
 
 const KEY_MAP = {
     max_stock: 'maxStock', max_check_week: 'maxCheckWeek', max_alert_slots: 'maxAlertSlots',
     alert_delay_minutes: 'alertDelayMinutes', max_post_day: 'maxPostDay', groupe_dynamic: 'groupeDynamic',
     demande_history_days: 'demandeHistoryDays', details_scope: 'detailsScope',
+    demand_delay_minutes: 'demandDelayMinutes', hub_cars: 'hubCars', max_groups: 'maxGroups',
 };
 
 const cache = new Map();
@@ -35,6 +40,29 @@ async function getTierLimits(tier) {
         // table unreachable: documented defaults apply
     }
     return config;
+}
+
+/** Trial and plan: the first month is free, each declared sale adds days. */
+const TRIAL_BASE_DAYS = 30;
+const TRIAL_BONUS_PER_SALE = 15;
+const TRIAL_MAX_DAYS = 45;
+/** Cars a member keeps publishing for free once the trial is over. */
+const FREE_ACTIVE_STOCK = 2;
+
+function trialDaysLeft(user, now = Date.now()) {
+    const start = user?.trial_started_at ? new Date(user.trial_started_at).getTime() : now;
+    const granted = TRIAL_BASE_DAYS + (Number(user?.trial_extra_days) || 0);
+    const end = start + granted * 86400000;
+    if (user?.plan_paid_until && new Date(user.plan_paid_until).getTime() > now) return { daysLeft: null, granted, active: true, paid: true };
+    return { daysLeft: Math.max(0, Math.ceil((end - now) / 86400000)), granted, active: end > now, paid: false };
+}
+
+/** The stock limit that applies now: full while the plan is active, FREE_ACTIVE_STOCK after. */
+async function effectiveStockLimit(userId, config) {
+    const res = await pool.query('SELECT trial_started_at, trial_extra_days, plan_paid_until FROM users WHERE id = $1', [userId]);
+    const trial = trialDaysLeft(res.rows[0]);
+    const full = config.maxStock === null ? Infinity : config.maxStock;
+    return trial.active ? full : Math.min(full, FREE_ACTIVE_STOCK);
 }
 
 async function getUserTierConfig(user) {
@@ -151,4 +179,11 @@ module.exports = {
     getActiveAlertCount,
     getActiveStockCount,
     clearTierCache,
+    TIERS,
+    TRIAL_BASE_DAYS,
+    TRIAL_BONUS_PER_SALE,
+    TRIAL_MAX_DAYS,
+    FREE_ACTIVE_STOCK,
+    trialDaysLeft,
+    effectiveStockLimit,
 };

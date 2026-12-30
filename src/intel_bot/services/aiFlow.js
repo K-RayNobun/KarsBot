@@ -9,6 +9,8 @@ const {
 } = require('../../shared/database/main_db');
 const { extractCarData } = require('./extractor');
 const { matchNewCar } = require('./matching');
+const { recordActivity } = require('./activity');
+const { attachQuote } = require('./marketQuotes');
 
 let running = false;
 
@@ -64,6 +66,7 @@ async function runAIFlow({ limit = 40 } = {}) {
             }));
             extracted = (await extractCarData(formatted)) || [];
             const saved = await saveFormulatedMessages(extracted, unique, ownerId, (car) => matchNewCar(car, ownerId));
+            if (saved.length) await recordExtractions(saved, ownerId).catch((err) => console.error(`❌ [activity] ${err.message}`));
             // Marked processed only after persistence succeeded: a crash
             // before this line leaves the batch to be redone, never lost.
             await markMessagesAsProcessed(unique.map((m) => m.id));
@@ -75,4 +78,26 @@ async function runAIFlow({ limit = 40 } = {}) {
     }
 }
 
-module.exports = { runAIFlow };
+/**
+ * Every extracted listing is a dated event of the live feed. The member is
+ * named ("Jean M. a repéré...") only when he accepted to appear in the feed;
+ * otherwise the event counts in the hub totals without a name. A listing far
+ * under its market quote is an opportunity: its own event, always dated.
+ */
+async function recordExtractions(cars, ownerId) {
+    const owner = (await pool.query('SELECT id, full_name, identifier, activity_visible FROM users WHERE id = $1', [ownerId])).rows[0];
+    for (const car of cars) {
+        if (car.type === 'VENTE') {
+            const quote = await attachQuote(car).catch(() => null);
+            if (quote && quote.opportunity) {
+                await recordActivity({ type: 'OPPORTUNITY_DETECTED', user: owner, carId: car.id, scope: 'collective', payload: { model: car.model, delta_pct: quote.delta_pct }, emit: false }).catch(() => {});
+            }
+        }
+        await recordActivity({
+            type: car.type === 'ACHAT' ? 'NEW_DEMAND' : 'NEW_AD', user: owner, carId: car.id, scope: 'collective', emit: false,
+            payload: { model: car.model, price_text: car.price_text, city: car.city },
+        }).catch(() => {});
+    }
+}
+
+module.exports = { runAIFlow, recordExtractions };

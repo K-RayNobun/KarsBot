@@ -205,6 +205,11 @@ test.before(async () => {
     const againModule = await freshModule('../../src/shared/database/main_db.js');
     patchPool(againModule.pool);
     await againModule.initDatabase();
+    // Demand latency by tier is exercised by its own test; the rest of the
+    // suite must see demands immediately.
+    await pool.query(`UPDATE user_tier_limits SET demand_delay_minutes = 0`);
+    const { clearTierCache } = require('../../src/intel_bot/services/tierManager');
+    clearTierCache();
 
     const { app } = require('../../src/intel_bot/website/backend/server');
     server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });

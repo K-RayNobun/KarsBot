@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { pool, getReadyPool, normalizeIdentifier, normalizeJid, normalizePhone } = require('../../../../shared/database/main_db');
 const adapter = require('../../../whatsapp_bot/karnasAdapter');
 const { syncUser, syncGroups } = require('../../../whatsapp_bot/statusSync');
+const { recordActivity } = require('../../../services/activity');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET || JWT_SECRET.length < 32) {
@@ -91,6 +92,7 @@ exports.register = async (req, res) => {
             [phone, lang, id, hash, String(full_name || '').trim() || null]
         );
         res.status(201).json({ success: true, token: sign(result.rows[0]), user: publicUser(result.rows[0]) });
+        if (!result.rows[0].is_visitor) recordActivity({ type: 'MEMBER_JOINED', user: result.rows[0], scope: 'collective', payload: {}, emit: false }).catch(() => {});
     } catch (err) {
         if (err.code === '23505') {
             if (err.constraint && err.constraint !== 'users_phone_number_key' && !/identifier/.test(err.constraint)) console.error('register unique violation:', err.constraint, err.detail || '');

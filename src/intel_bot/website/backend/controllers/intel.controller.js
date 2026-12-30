@@ -1,4 +1,7 @@
-const { pool, getReadyPool, placeholders, parsePrice } = require('../../../../shared/database/main_db');
+const { pool, getReadyPool, placeholders, parsePrice, generateTextHash } = require('../../../../shared/database/main_db');
+const { recordActivity } = require('../../../services/activity');
+const { listingBadges, QUOTE_MIN_SAMPLE, OPPORTUNITY_PCT } = require('../../../services/marketQuotes');
+const { resolveQuery } = require('../../../services/search');
 const { getUserTierConfig, checkPostDayLimit } = require('../../../services/tierManager');
 const { matchNewCar, matchNewPost, createNotification } = require('../../../services/matching');
 const { enqueueOutbound, enqueueBroadcast } = require('../../../whatsapp_bot/outbound');
@@ -20,41 +23,53 @@ async function canSeeContact(req, car) {
     return config.detailsScope === 'global';
 }
 
-const MEDIA_LATERAL = `LEFT JOIN LATERAL (
-    SELECT COALESCE(json_agg(m.file_path ORDER BY m.id), '[]') AS urls
-    FROM media_assets m WHERE m.id IN (SELECT jsonb_array_elements_text(COALESCE(c.media_ids, '[]'::jsonb))::int)
-) med ON TRUE`;
-
-function withMediaUrls(row) {
-    let mediaUrls = [];
-    try {
-        mediaUrls = JSON.parse(row.urls || '[]').map((p) => `/api/intel/media/${require('path').basename(p)}`);
-    } catch (_) {}
-    const { urls, ...car } = row;
-    return { ...car, media_urls: mediaUrls };
-}
-
-function parseIntParam(value, fallback = null) {
-    const n = parseInt(value, 10);
-    return Number.isNaN(n) ? fallback : n;
-}
+const { MEDIA_LATERAL, withMediaUrls, parseIntParam } = require('./_shared');
 
 // ------------------------------------------------------------------ listings
 
+function present(row) {
+    return { ...withMediaUrls(row), badges: listingBadges(row), quote: row.cote_median && Number(row.cote_sample) >= QUOTE_MIN_SAMPLE
+        ? { low: row.cote_low, median: row.cote_median, high: row.cote_high, sample: row.cote_sample } : null };
+}
+
+async function actor(userId) {
+    const r = await pool.query('SELECT id, full_name, identifier, tier, activity_visible FROM users WHERE id = $1', [userId]);
+    return r.rows[0];
+}
+
 exports.getAds = async (req, res) => {
     const vis = visibility(req);
+    let resolved = null;
     const conditions = [vis.where];
     const params = [...vis.params];
 
-    const { type, q, city, brand, minPrice, maxPrice, minYear, maxYear, sort = 'recent' } = req.query;
+    const { type, q, city, brand, minPrice, maxPrice, minYear, maxYear, sort = 'recent', badge } = req.query;
     const page = Math.max(1, parseIntParam(req.query.page, 1));
     const limit = Math.min(100, Math.max(1, parseIntParam(req.query.limit, 50)));
 
+    // Tier latency: a demand reaches a member after the delay of his plan.
+    if (!req.user.visitor) {
+        const config = await getUserTierConfig(req.user.tier);
+        const delay = Number(config.demandDelayMinutes) || 0;
+        if (delay > 0) { params.push(delay); conditions.push(`(c.type <> 'ACHAT' OR c.created_at <= NOW() - ($${params.length} * INTERVAL '1 minute'))`); }
+    }
+
     if (type === 'VENTE' || type === 'ACHAT') { params.push(type); conditions.push(`c.type = $${params.length}`); }
     if (q && String(q).trim().length >= 2) {
-        params.push(`%${String(q).trim().toLowerCase()}%`);
-        conditions.push(`(LOWER(c.model) LIKE $${params.length} OR LOWER(COALESCE(c.characteristics, '')) LIKE $${params.length} OR LOWER(COALESCE(c.city, '')) LIKE $${params.length})`);
+        resolved = await resolveQuery(q, params.length);
+        if (resolved.condition) {
+            // The condition is renumbered by resolveQuery from the params already bound.
+            params.push(...resolved.params);
+            conditions.push(resolved.condition);
+        }
+        if (resolved.priceMax && minPrice == null) { params.push(resolved.priceMax); conditions.push(`c.price <= $${params.length}`); }
     }
+    // Gallery badges that SQL can express (the rest is computed per row).
+    if (badge === 'opportunity') conditions.push(`c.cote_median IS NOT NULL AND c.cote_sample >= ${QUOTE_MIN_SAMPLE} AND c.price <= c.cote_median * ${(1 - OPPORTUNITY_PCT / 100).toFixed(2)}`);
+    if (badge === 'flash') conditions.push(`c.flash_until > NOW()`);
+    if (badge === 'urgent') conditions.push(`c.urgent_until > NOW()`);
+    if (badge === 'new') conditions.push(`c.type = 'VENTE' AND c.created_at >= NOW() - INTERVAL '120 minutes'`);
+    if (badge === 'mine') conditions.push(`c.sender_jid = 'MANUAL_ENTRY'`);
     if (city) { params.push(`%${String(city).toLowerCase()}%`); conditions.push(`LOWER(c.city) LIKE $${params.length}`); }
     if (brand) { params.push(String(brand).toUpperCase()); conditions.push(`c.brand = $${params.length}`); }
     const min = parseIntParam(minPrice); if (min != null) { params.push(min); conditions.push(`c.price >= $${params.length}`); }
@@ -80,7 +95,7 @@ exports.getAds = async (req, res) => {
         [...params, limit, (page - 1) * limit]
     );
     res.set('Cache-Control', 'no-store');
-    res.json({ items: rows.rows.map(withMediaUrls), total: count.rows[0].total, page, limit, pages: Math.max(1, Math.ceil(count.rows[0].total / limit)) });
+    res.json({ items: rows.rows.map(present), total: count.rows[0].total, page, limit, pages: Math.max(1, Math.ceil(count.rows[0].total / limit)), expanded: resolved ? resolved.expanded : [] });
 };
 
 exports.getAdFacets = async (req, res) => {
@@ -117,7 +132,7 @@ exports.getAdById = async (req, res) => {
     }
     const lead = await pool.query('SELECT status, notes FROM car_leads WHERE user_id = $1 AND car_id = $2', [req.user.userId, car.id]);
     res.json({
-        ...withMediaUrls(car),
+        ...present(car),
         contact_visible: contactVisible,
         phone: contactVisible ? car.phone : null,
         sender_jid: contactVisible ? car.sender_jid : null,
@@ -165,12 +180,14 @@ exports.registerManualAd = async (req, res) => {
     if (cleanModel.length < 2) return res.status(400).json({ error: 'Modèle requis (2 caractères minimum)' });
 
     const config = await getUserTierConfig(req.user.tier);
+    const { effectiveStockLimit } = require('../../../services/tierManager');
+    const maxStock = await effectiveStockLimit(req.user.userId, config);
     const stock = await pool.query(
         `SELECT COUNT(*)::int AS count FROM cars WHERE source_user_id = $1 AND sender_jid = 'MANUAL_ENTRY' AND is_sold = FALSE`,
         [req.user.userId]
     );
-    if (stock.rows[0].count >= (config.maxStock ?? Infinity)) {
-        return res.status(403).json({ error: `Limite de stock atteinte (${config.maxStock}).` });
+    if (stock.rows[0].count >= maxStock) {
+        return res.status(403).json({ error: `Limite de stock atteinte (${maxStock}). Déclarez une vente ou passez à un palier supérieur.` });
     }
 
     const priceNumeric = parsePrice(price) || 0;
@@ -190,7 +207,7 @@ exports.registerManualAd = async (req, res) => {
              ON CONFLICT DO NOTHING RETURNING *`,
             [cleanModel.toUpperCase(), cleanModel.trim().split(/\s+/)[0].toUpperCase(), year ? String(year) : null, priceNumeric, priceText,
              city || null, parts || null, condition || 'O.C', req.user.userId, contact,
-             require('../../../../shared/database/main_db').generateTextHash(`VENTE|${cleanModel.toUpperCase()}|MANUAL`)]
+             generateTextHash(`VENTE|${cleanModel.toUpperCase()}|MANUAL`)]
         );
         const car = result.rows[0];
         if (!car) { await client.query('ROLLBACK'); return res.status(409).json({ error: 'Ce véhicule est déjà dans votre stock.' }); }
@@ -201,7 +218,11 @@ exports.registerManualAd = async (req, res) => {
         }
         await client.query('COMMIT');
         await matchNewCar(car, req.user.userId).catch((err) => console.error('match manual ad:', err.message));
-        res.status(201).json({ success: true, id: car.id, car });
+        const { attachQuote } = require('../../../services/marketQuotes');
+        attachQuote(car).catch(() => {});
+        recordActivity({ type: 'AD_PUBLISHED', user: await actor(req.user.userId), carId: car.id, scope: 'collective', payload: { model: car.model, price_text: car.price_text }, emit: false })
+            .catch((err) => console.error('activity:', err.message));
+        res.status(201).json({ success: true, id: car.id, car: present(car) });
     } catch (err) {
         await client.query('ROLLBACK').catch(() => {});
         console.error('registerManualAd:', err.message);
@@ -330,6 +351,7 @@ exports.createWantedCar = async (req, res) => {
         [req.user.userId, clean.split(/\s+/)[0].toUpperCase(), clean,
          parseIntParam(min_year) || null, parseIntParam(max_year) || null, parseIntParam(max_price) || null]
     );
+    recordActivity({ type: 'ALERT_CREATED', user: await actor(req.user.userId), scope: 'personal', payload: { model: clean }, emit: false }).catch(() => {});
     res.status(201).json(result.rows[0]);
 };
 
@@ -389,6 +411,8 @@ exports.createPlatformPost = async (req, res) => {
     // Posting to the platform is the explicit consent to relay.
     await pool.query('UPDATE users SET share_consent = TRUE WHERE id = $1', [req.user.userId]);
     await refreshMatchesSafe(post.id).catch((err) => console.error('match post:', err.message));
+    recordActivity({ type: 'POST_CREATED', user: await actor(req.user.userId), postId: post.id, carId: post.car_id, scope: 'collective', payload: { title: post.title, kind: post.type, city: post.city }, emit: false })
+        .catch((err) => console.error('activity:', err.message));
     res.status(201).json(post);
 };
 
@@ -471,10 +495,11 @@ exports.getPlatformProposals = async (req, res) => {
 
 exports.closePlatformPost = async (req, res) => {
     const result = await pool.query(
-        `UPDATE platform_posts SET status = 'CLOSED', updated_at = NOW() WHERE id = $1 AND user_id = $2 RETURNING id`,
+        `UPDATE platform_posts SET status = 'CLOSED', updated_at = NOW() WHERE id = $1 AND user_id = $2 RETURNING id, title`,
         [parseIntParam(req.params.id, 0), req.user.userId]
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Annonce introuvable' });
+    recordActivity({ type: 'POST_CLOSED', user: await actor(req.user.userId), postId: result.rows[0].id, scope: 'personal', payload: { title: result.rows[0].title }, emit: false }).catch(() => {});
     res.json({ success: true });
 };
 
@@ -517,6 +542,12 @@ exports.createPlatformInterest = async (req, res) => {
         ? `Un membre propose un véhicule pour votre recherche "${post.title}".`
         : `Un membre s'intéresse à votre annonce "${post.title}".`;
     await createNotification(post.user_id, 'PLATFORM_INTEREST', 'Réponse à votre annonce', `${what} ${cleanMessage}`, { postId: post.id, carId: car ? car.id : null }).catch(() => {});
+    // A proposal (to a demand) or an interest (to a promotion): the act is
+    // visible, never the message.
+    recordActivity({
+        type: post.type === 'DEMAND' ? 'PROPOSAL_SENT' : 'INTEREST_RECEIVED', user: await actor(req.user.userId), carId: car ? car.id : null,
+        postId: post.id, scope: 'collective', payload: { kind: post.type, title: post.title, model: car ? car.model : null }, emit: false,
+    }).catch(() => {});
     const owner = await pool.query('SELECT wa_jid, wa_status FROM users WHERE id = $1', [post.user_id]);
     if (owner.rows[0]?.wa_jid && owner.rows[0]?.wa_status === 'CONNECTED') {
         const text = `🤝 *Kars — réponse à votre annonce "${post.title}"*\n${cleanMessage}${car ? `\n🚗 Véhicule proposé: ${car.model} ${car.year || ''} — ${car.price_text}` : ''}\n📞 Contact: +${myPhone || 'non communiqué'}\nRépondez directement sur WhatsApp.`;
@@ -537,6 +568,7 @@ exports.acceptInterest = async (req, res) => {
     if (result.rows.length === 0) return res.status(404).json({ error: 'Réponse introuvable' });
     const interest = result.rows[0];
     await createNotification(interest.user_id, 'INTEREST_ACCEPTED', 'Réponse acceptée', 'Votre interlocuteur a accepté votre message. Vous pouvez échanger.', { postId: interest.post_id }).catch(() => {});
+    recordActivity({ type: 'INTEREST_ACCEPTED', user: await actor(req.user.userId), carId: interest.car_id, postId: interest.post_id, scope: 'collective', payload: {}, emit: false }).catch(() => {});
     res.json({ success: true, interest });
 };
 
@@ -585,7 +617,11 @@ exports.getMeStats = async (req, res) => {
     const wanted = await pool.query('SELECT COUNT(*)::int AS c FROM wanted_cars WHERE user_id = $1 AND is_active = TRUE', [me]);
     const posts = await pool.query('SELECT COUNT(*)::int AS c FROM platform_posts WHERE user_id = $1 AND status = \'ACTIVE\'', [me]);
     const unprocessed = await pool.query('SELECT COUNT(*)::int AS c FROM raw_messages WHERE source_user_id = $1 AND processed = FALSE', [me]);
-    res.json({ cars: cars.rows[0].c, demands: demands.rows[0].c, proposals: proposals.rows[0].c, unread: parseInt(unread.rows[0].c, 10), wanted: wanted.rows[0].c, posts: posts.rows[0].c, unprocessed: unprocessed.rows[0].c });
+    const opportunities = await pool.query(
+        `SELECT COUNT(*)::int AS c FROM cars c WHERE c.source_user_id = $1 AND c.type = 'VENTE' AND c.is_sold = FALSE AND c.cote_median IS NOT NULL AND c.cote_sample >= ${QUOTE_MIN_SAMPLE} AND c.price <= c.cote_median * ${(1 - OPPORTUNITY_PCT / 100).toFixed(2)}`, [me]);
+    const flash = await pool.query(
+        `SELECT COUNT(*)::int AS c FROM cars c WHERE c.source_user_id = $1 AND (c.flash_until > NOW() OR c.urgent_until > NOW())`, [me]);
+    res.json({ cars: cars.rows[0].c, demands: demands.rows[0].c, proposals: proposals.rows[0].c, unread: parseInt(unread.rows[0].c, 10), wanted: wanted.rows[0].c, posts: posts.rows[0].c, unprocessed: unprocessed.rows[0].c, opportunities: opportunities.rows[0].c, flash: flash.rows[0].c });
 };
 
 // ------------------------------------------------------------------- feedback

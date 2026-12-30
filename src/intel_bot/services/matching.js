@@ -7,6 +7,10 @@ function setSocketIO(io) { ioRef = io; }
 function emitToUser(userId, event, data) {
     if (ioRef && userId) ioRef.to(`user_${userId}`).emit(event, data);
 }
+/** Every signed-in member (the hub room); visitors are not in it. */
+function emitToHub(event, data) {
+    if (ioRef) ioRef.to('hub').emit(event, data);
+}
 
 async function createNotification(userId, type, title, body, { carId = null, postId = null } = {}) {
     if (!userId) return null;
@@ -59,6 +63,7 @@ function satisfiesDemand(car, demand, type = 'DEMAND') {
  */
 async function matchNewCar(car, ownerUserId) {
     if (!car || !ownerUserId) return { alerts: 0, proposals: 0 };
+    const owner = (await pool.query('SELECT id, full_name, identifier, activity_visible FROM users WHERE id = $1', [ownerUserId]).catch(() => ({ rows: [] }))).rows[0] || null;
 
     let alerts = 0;
     const wanted = await pool.query(
@@ -81,6 +86,8 @@ async function matchNewCar(car, ownerUserId) {
         );
         alerts += 1;
         await createNotification(ownerUserId, 'WANTED_MATCH', 'Véhicule repéré', `${car.model} ${car.year || ''} — ${car.price_text}${car.city ? ' à ' + car.city : ''}`, { carId: car.id });
+        // The alert is the member's own: a personal event of his feed.
+        require('./activity').recordActivity({ type: 'ALERT_TRIGGERED', user: owner, carId: car.id, scope: 'personal', payload: { model: car.model }, emit: false }).catch(() => {});
         emitToUser(ownerUserId, 'NEW_ALERT', { car_id: car.id, type: 'WANTED_MATCH', car });
     }
 
@@ -133,4 +140,4 @@ async function matchNewPost(post) {
     return matched;
 }
 
-module.exports = { matchNewCar, matchNewPost, satisfiesDemand, createNotification, setSocketIO, emitToUser };
+module.exports = { matchNewCar, matchNewPost, satisfiesDemand, createNotification, setSocketIO, emitToUser, emitToHub };

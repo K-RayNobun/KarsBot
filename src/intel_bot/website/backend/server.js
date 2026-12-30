@@ -131,11 +131,17 @@ async function main() {
     });
     io.on('connection', (socket) => {
         socket.join(`user_${socket.user.userId}`);
+        // Visitors never receive the collective feed: names are for members.
+        if (!socket.user.visitor) socket.join('hub');
         socket.on('disconnect', () => {});
     });
     intelController.initRealtime(io);
+    // Live hub jobs (quotes, promotion, digest, feed pruning).
+    const { startJobs } = require('../../services/jobs');
+    startJobs();
 
     const shutdown = async () => {
+        require('../../services/jobs').stopJobs();
         server.close(() => process.exit(0));
         setTimeout(() => process.exit(0), 5000).unref();
     };

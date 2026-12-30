@@ -3,7 +3,8 @@ const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const intelController = require('../controllers/intel.controller');
 const authController = require('../controllers/auth.controller');
-const { getTierLimits } = require('../../../services/tierManager');
+const { getTierLimits, TIERS: TIER_NAMES } = require('../../../services/tierManager');
+const hubRoutes = require('./hub.routes');
 
 const heavy = rateLimit({ windowMs: 60 * 1000, max: 120, standardHeaders: 'draft-7', legacyHeaders: false });
 
@@ -13,7 +14,7 @@ router.patch('/me', authController.updateMe);
 router.get('/me/stats', intelController.getMeStats);
 router.get('/tiers', async (_req, res) => {
     const out = {};
-    for (const tier of ['OBSERVER', 'ASSOCIATE', 'SYNDICATE']) out[tier] = await getTierLimits(tier);
+    for (const tier of TIER_NAMES) out[tier] = await getTierLimits(tier);
     res.json(out);
 });
 
@@ -33,7 +34,7 @@ router.get('/ads/export', intelController.exportAds);
 router.get('/ads/:id', intelController.getAdById);
 router.post('/ads/manual', intelController.registerManualAd);
 router.patch('/ads/:id/status', intelController.updateAdStatus);
-router.post('/ads/:id/sold', intelController.markSold);
+router.post('/ads/:id/sold', require('../controllers/hub.controller').markSold);
 
 // Inventories
 router.post('/inventories', intelController.createInventory);
@@ -63,5 +64,7 @@ router.post('/platform/posts/:id/interests/:interestId/accept', intelController.
 // Messaging & feedback
 router.post('/broadcast', intelController.broadcastToGroup);
 router.post('/feedback', intelController.submitFeedback);
+
+router.use('/', hubRoutes);
 
 module.exports = router;

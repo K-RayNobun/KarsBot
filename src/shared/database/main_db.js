@@ -53,15 +53,14 @@ const createTablesSQL = `
         max_post_day INTEGER,
         groupe_dynamic BOOLEAN DEFAULT FALSE,
         demande_history_days INTEGER,
-        details_scope VARCHAR(20) DEFAULT 'own'
+        details_scope VARCHAR(20) DEFAULT 'own',
+        -- Strategy "hub": how late a tier sees a demand, how many of its
+        -- cars the hub promotes, how many publication groups it may select.
+        demand_delay_minutes INTEGER,
+        hub_cars INTEGER,
+        max_groups INTEGER DEFAULT 5
     );
 
-    INSERT INTO user_tier_limits (tier, max_stock, max_check_week, max_alert_slots, alert_delay_minutes, max_post_day, groupe_dynamic, demande_history_days, details_scope)
-    VALUES
-        ('OBSERVER', 0, 3, 1, 180, 0, FALSE, 1, 'none'),
-        ('ASSOCIATE', 10, 10, 2, 60, 3, FALSE, 3, 'own'),
-        ('SYNDICATE', NULL, 200, 5, 0, NULL, TRUE, 30, 'global')
-    ON CONFLICT (tier) DO NOTHING;
 
     CREATE TABLE IF NOT EXISTS user_usage (
         id SERIAL PRIMARY KEY,
@@ -327,6 +326,74 @@ const createTablesSQL = `
     CREATE INDEX IF NOT EXISTS idx_raw_messages_processed ON raw_messages(processed);
     CREATE INDEX IF NOT EXISTS idx_raw_messages_text ON raw_messages(text_content);
     CREATE INDEX IF NOT EXISTS idx_raw_messages_text_hash ON raw_messages(text_hash);
+
+    -- Everything the hub shows: one row per real, dated event. Never
+    -- fabricated, never older than the retention window.
+    CREATE TABLE IF NOT EXISTS activity_events (
+        id BIGSERIAL PRIMARY KEY,
+        type VARCHAR(40) NOT NULL,
+        user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        actor_name TEXT,
+        car_id INTEGER REFERENCES cars(id) ON DELETE CASCADE,
+        post_id INTEGER REFERENCES platform_posts(id) ON DELETE CASCADE,
+        scope VARCHAR(10) NOT NULL DEFAULT 'personal',
+        payload JSONB NOT NULL DEFAULT '{}',
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_activity_scope_created ON activity_events (scope, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_activity_user_created ON activity_events (user_id, created_at DESC);
+
+    -- Declared sales: the only base of the commission and of the trial bonus.
+    CREATE TABLE IF NOT EXISTS sales_ledger (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        car_id INTEGER NOT NULL REFERENCES cars(id) ON DELETE CASCADE,
+        sale_price INTEGER,
+        margin_amount INTEGER,
+        commission_rate NUMERIC(5,4) NOT NULL,
+        commission_amount INTEGER,
+        bonus_days INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (car_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS reviews (
+        id SERIAL PRIMARY KEY,
+        post_id INTEGER NOT NULL REFERENCES platform_posts(id) ON DELETE CASCADE,
+        from_user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        to_user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+        comment TEXT,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (post_id, from_user)
+    );
+
+    -- Which member saw which promoted car (fair rotation, never twice in 7 days).
+    CREATE TABLE IF NOT EXISTS hub_promotions (
+        id SERIAL PRIMARY KEY,
+        car_id INTEGER NOT NULL REFERENCES cars(id) ON DELETE CASCADE,
+        owner_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        shown_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        channel VARCHAR(10) NOT NULL DEFAULT 'feed',
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (car_id, shown_user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_hub_promotions_owner ON hub_promotions (owner_user_id, created_at DESC);
+
+    -- Market quotes: median of recent active listings per model / year / city.
+    CREATE TABLE IF NOT EXISTS market_quotes (
+        id SERIAL PRIMARY KEY,
+        brand TEXT NOT NULL,
+        model TEXT NOT NULL,
+        year TEXT NOT NULL DEFAULT '',
+        city TEXT NOT NULL DEFAULT '',
+        sample_count INTEGER NOT NULL DEFAULT 0,
+        price_low INTEGER,
+        price_median INTEGER,
+        price_high INTEGER,
+        computed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (brand, model, year, city)
+    );
 `;
 
 // Each migration runs once, tracked in schema_migrations. Written so that a
@@ -422,6 +489,45 @@ const MIGRATIONS = [
         `,
     },
     {
+        name: '2026_02_hub_vision',
+        sql: `
+            -- Freemium: the trial starts with the account, every declared sale
+            -- grants extra days (cap 45 in total), the plan is the tier.
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS trial_started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+            UPDATE users SET trial_started_at = created_at WHERE trial_started_at IS NULL;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS trial_extra_days INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_paid_until TIMESTAMP;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS city TEXT;
+            -- Visibility in the live feed and in the hub promotion: a single,
+            -- explained switch, off at any time without losing any function.
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS activity_visible BOOLEAN NOT NULL DEFAULT TRUE;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS hub_promotion BOOLEAN NOT NULL DEFAULT TRUE;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS sales_count INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS rating_avg NUMERIC(3,2);
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS rating_count INTEGER NOT NULL DEFAULT 0;
+
+            -- Listing types and the declared sale.
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS flash_until TIMESTAMP;
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS urgent_until TIMESTAMP;
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS sold_at TIMESTAMP;
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS sale_price INTEGER;
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS sale_margin INTEGER;
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS cote_low INTEGER;
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS cote_median INTEGER;
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS cote_high INTEGER;
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS cote_sample INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS cote_computed_at TIMESTAMP;
+            CREATE INDEX IF NOT EXISTS idx_cars_type_created ON cars (type, is_sold, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_cars_model ON cars (model);
+
+            -- Hub tiers: latency of demands, promoted cars, publication groups.
+            -- Their values are seeded by seedTiers() right after this migration.
+            ALTER TABLE user_tier_limits ADD COLUMN IF NOT EXISTS demand_delay_minutes INTEGER;
+            ALTER TABLE user_tier_limits ADD COLUMN IF NOT EXISTS hub_cars INTEGER;
+            ALTER TABLE user_tier_limits ADD COLUMN IF NOT EXISTS max_groups INTEGER DEFAULT 5;
+        `,
+    },
+    {
         name: '2026_01_inventory_unique',
         sql: `
             CREATE UNIQUE INDEX IF NOT EXISTS inventory_items_uidx ON inventory_items (inventory_id, car_id);
@@ -453,10 +559,39 @@ async function runMigrations(client) {
             await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [migration.name]);
             console.log(`✅ [DB] Migration applied: ${migration.name}`);
         }
+        await seedTiers(client);
         await client.query('COMMIT');
     } catch (err) {
         await client.query('ROLLBACK');
         throw err;
+    }
+}
+
+// Tier limits are seeded after the migrations (the hub columns exist then).
+// Existing tiers keep their values; missing values get the documented ones.
+const TIERS_SEED = [
+    ['OBSERVER', 0, 3, 1, 180, 0, false, 1, 'none', 1440, 0, 0],
+    ['ASSOCIATE', 10, 10, 2, 60, 3, false, 3, 'own', 360, 2, 5],
+    ['BROKER', 30, 50, 5, 30, 10, false, 15, 'own', 60, 5, 8],
+    ['PREMIUM', 100, 200, 15, 0, 30, false, 30, 'global', 0, 10, 12],
+    ['SYNDICATE', null, 200, 5, 0, null, true, 30, 'global', 0, null, null],
+];
+
+async function seedTiers(client) {
+    for (const row of TIERS_SEED) {
+        await client.query(
+            `INSERT INTO user_tier_limits (tier, max_stock, max_check_week, max_alert_slots, alert_delay_minutes, max_post_day, groupe_dynamic, demande_history_days, details_scope, demand_delay_minutes, hub_cars, max_groups)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (tier) DO NOTHING`, row
+        );
+        // An older deployment already had the tier: only its missing hub values are filled.
+        await client.query(
+            `UPDATE user_tier_limits SET
+                demand_delay_minutes = COALESCE(demand_delay_minutes, $2::int),
+                hub_cars = COALESCE(hub_cars, $3::int),
+                max_groups = COALESCE(max_groups, $4::int, 5)
+             WHERE tier = $1::text`,
+            [row[0], row[9], row[10], row[11]]
+        );
     }
 }
 

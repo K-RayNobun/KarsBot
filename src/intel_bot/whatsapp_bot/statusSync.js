@@ -59,6 +59,7 @@ async function syncUser(userId, sessionJid, { forceGroups = false } = {}) {
     }
     const mapped = mapStatus(status.status);
     const connected = mapped === 'CONNECTED';
+    const wasLinked = (await pool.query('SELECT wa_linked_at FROM users WHERE id = $1', [userId]).catch(() => ({ rows: [] }))).rows[0]?.wa_linked_at;
     await pool.query(
         `UPDATE users SET wa_status = $2, wa_last_seen = $3,
             wa_linked_at = CASE WHEN $4 THEN COALESCE(wa_linked_at, NOW()) ELSE wa_linked_at END,
@@ -68,6 +69,14 @@ async function syncUser(userId, sessionJid, { forceGroups = false } = {}) {
          WHERE id = $1`,
         [userId, mapped, status.lastSeen || (connected ? new Date() : null), connected]
     );
+    if (connected && !wasLinked) {
+        // The first successful pairing is the moment the member joins the hub.
+        const user = (await pool.query('SELECT id, full_name, identifier, activity_visible FROM users WHERE id = $1', [userId]).catch(() => ({ rows: [] }))).rows[0];
+        if (user) {
+            const groups = (await pool.query('SELECT COUNT(*)::int AS c FROM user_groups WHERE user_id = $1', [userId]).catch(() => ({ rows: [{ c: 0 }] }))).rows[0].c;
+            require('../services/activity').recordActivity({ type: 'WHATSAPP_LINKED', user, scope: 'collective', payload: { groups }, emit: false }).catch(() => {});
+        }
+    }
     if (connected && (forceGroups || Date.now() - (lastGroupSync.get(userId) || 0) > GROUP_SYNC_INTERVAL_MS)) {
         try {
             await syncGroups(userId, sessionJid);

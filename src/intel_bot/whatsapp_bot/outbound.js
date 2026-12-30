@@ -6,6 +6,7 @@
  */
 const { pool, getReadyPool } = require('../../shared/database/main_db');
 const adapter = require('./karnasAdapter');
+const { recordActivity } = require('../services/activity');
 
 const MAX_ATTEMPTS = 5;
 const BASE_BACKOFF_MS = 15000;
@@ -88,6 +89,7 @@ async function dispatchDue(limit = 10) {
             }
         }
         await client.query('COMMIT');
+        await recordDelivered(due.rows, results);
     } catch (err) {
         await client.query('ROLLBACK').catch(() => {});
         throw err;
@@ -95,6 +97,26 @@ async function dispatchDue(limit = 10) {
         client.release();
     }
     return results;
+}
+
+/** "Message livré dans 4/5 groupes": one personal event per member per pass. */
+async function recordDelivered(rows, results) {
+    const byUser = new Map();
+    for (const r of results) {
+        const row = rows.find((x) => x.id === r.id);
+        if (!row?.user_id) continue;
+        const acc = byUser.get(row.user_id) || { sent: 0, total: 0 };
+        acc.total += 1;
+        if (r.status === 'sent') acc.sent += 1;
+        byUser.set(row.user_id, acc);
+    }
+    for (const [userId, acc] of byUser) {
+        if (!acc.sent) continue;
+        try {
+            const user = (await pool.query('SELECT id, full_name, identifier, activity_visible FROM users WHERE id = $1', [userId])).rows[0];
+            await recordActivity({ type: 'BROADCAST_DELIVERED', user, scope: 'personal', payload: { delivered: acc.sent, total: acc.total }, emit: false });
+        } catch (_) {}
+    }
 }
 
 function startOutboundDispatcher(intervalMs = 5000) {
