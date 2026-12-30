@@ -1,7 +1,7 @@
 const { pool } = require('../../../../shared/database/main_db');
 const { getUserTierConfig, getTierLimits, TIERS, trialDaysLeft, effectiveStockLimit, TRIAL_BONUS_PER_SALE, TRIAL_MAX_DAYS, TRIAL_BASE_DAYS, FREE_ACTIVE_STOCK } = require('../../../services/tierManager');
 const { recordActivity, getFeed, getHubStats, displayName } = require('../../../services/activity');
-const { computeQuotes, quoteForCar, listingBadges, OPPORTUNITY_PCT, QUOTE_MIN_SAMPLE } = require('../../../services/marketQuotes');
+const { computeQuotes, quoteForCar, listingBadges, normKey, OPPORTUNITY_PCT, QUOTE_MIN_SAMPLE, BADGE_FLAGS } = require('../../../services/marketQuotes');
 const { promotionStats, promotableCars } = require('../../../services/hubPromotion');
 const { createNotification, emitToUser } = require('../../../services/matching');
 const { enqueueOutbound, pacingDelay } = require('../../../whatsapp_bot/outbound');
@@ -22,7 +22,8 @@ async function ownerRow(userId) {
 }
 
 function money(n) {
-    return `${Number(n).toLocaleString('fr-FR')} FCFA`;
+    // French grouping with plain spaces (reliable in a WhatsApp message).
+    return `${Number(n).toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} FCFA`;
 }
 
 /** One listing with its gallery badges and its quote. */
@@ -54,12 +55,12 @@ exports.getHubNight = async (req, res) => {
     const delay = Number(config.demandDelayMinutes) || 0;
     const recent = `c.source_user_id = $1 AND c.created_at >= NOW() - (${hours} * INTERVAL '1 hour')`;
     const demands = await pool.query(
-        `SELECT c.*, g.subject AS group_name, med.urls FROM cars c LEFT JOIN whatsapp_groups g ON g.id = c.group_id ${MEDIA_LATERAL}
+        `SELECT c.*, ${BADGE_FLAGS}, g.subject AS group_name, med.urls FROM cars c LEFT JOIN whatsapp_groups g ON g.id = c.group_id ${MEDIA_LATERAL}
          WHERE ${recent} AND c.type = 'ACHAT' AND c.created_at <= NOW() - (${delay} * INTERVAL '1 minute') ORDER BY c.created_at DESC LIMIT 12`,
         [req.user.userId]
     );
     const sales = await pool.query(
-        `SELECT c.*, g.subject AS group_name, med.urls FROM cars c LEFT JOIN whatsapp_groups g ON g.id = c.group_id ${MEDIA_LATERAL}
+        `SELECT c.*, ${BADGE_FLAGS}, g.subject AS group_name, med.urls FROM cars c LEFT JOIN whatsapp_groups g ON g.id = c.group_id ${MEDIA_LATERAL}
          WHERE ${recent} AND c.type = 'VENTE' AND c.is_sold = FALSE ORDER BY c.created_at DESC LIMIT 60`,
         [req.user.userId]
     );
@@ -116,7 +117,7 @@ exports.getHubMatches = async (req, res) => {
     }
     const wanted = await pool.query('SELECT * FROM wanted_cars WHERE user_id = $1 AND is_active = TRUE', [req.user.userId]);
     const fresh = await pool.query(
-        `SELECT c.*, g.subject AS group_name, med.urls FROM cars c LEFT JOIN whatsapp_groups g ON g.id = c.group_id ${MEDIA_LATERAL}
+        `SELECT c.*, ${BADGE_FLAGS}, g.subject AS group_name, med.urls FROM cars c LEFT JOIN whatsapp_groups g ON g.id = c.group_id ${MEDIA_LATERAL}
          WHERE c.source_user_id = $1 AND c.type = 'VENTE' AND c.is_sold = FALSE AND c.created_at >= NOW() - INTERVAL '24 hours' ORDER BY c.created_at DESC LIMIT 200`,
         [req.user.userId]
     );
@@ -154,11 +155,11 @@ exports.listQuotes = async (req, res) => {
 exports.getQuote = async (req, res) => {
     const { brand, model, year, city } = req.query;
     if (!model) return res.status(400).json({ error: 'Modèle requis' });
-    const { normKey } = require('../../../services/marketQuotes');
+    const params = [normKey(model), String(year || ''), String(city || '')];
     const rows = await pool.query(
-        `SELECT * FROM market_quotes WHERE brand = $1 AND model = $2
-         ORDER BY (year = $3 AND city = $4) DESC, (year = $3) DESC, year = '' DESC, sample_count DESC LIMIT 1`,
-        [normKey(brand || String(model).split(/\s+/)[0]), normKey(model), String(year || ''), String(city || '')]
+        `SELECT * FROM market_quotes WHERE model LIKE '%' || $1 || '%' ${brand ? `AND brand = $4` : ''}
+         ORDER BY LENGTH(model) ASC, (year = $2 AND city = $3) DESC, (year = $2) DESC, year = '' DESC, sample_count DESC LIMIT 1`,
+        brand ? [...params, normKey(brand)] : params
     );
     if (!rows.rows[0]) return res.status(404).json({ error: 'Pas encore de cote pour ce modèle' });
     res.json(rows.rows[0]);
@@ -179,7 +180,8 @@ exports.setFlash = async (req, res) => {
     if (price !== null && (!Number.isFinite(price) || price < SALE_PRICE_MIN)) return res.status(400).json({ error: 'Prix flash invalide' });
     const r = await pool.query(
         `UPDATE cars SET flash_until = NOW() + (${hours} * INTERVAL '1 hour'), price = COALESCE($3, price), updated_at = NOW()
-         WHERE id = $1 AND source_user_id = $2 AND sender_jid = 'MANUAL_ENTRY' AND is_sold = FALSE RETURNING *`,
+         WHERE id = $1 AND source_user_id = $2 AND sender_jid = 'MANUAL_ENTRY' AND is_sold = FALSE
+         RETURNING *, (created_at >= NOW() - INTERVAL '120 minutes') AS is_new, (flash_until > NOW()) AS is_flash, (urgent_until > NOW()) AS is_urgent`,
         [carId, req.user.userId, price]
     );
     if (!r.rows[0]) return res.status(404).json({ error: 'Seul le propriétaire peut mettre en vente flash son propre véhicule.' });
@@ -458,7 +460,7 @@ exports.cancelOutbound = async (req, res) => {
 /** My publishable fiches (manual cars), with what the hub does for them. */
 exports.listMyCars = async (req, res) => {
     const rows = await pool.query(
-        `SELECT c.*, med.urls FROM cars c ${MEDIA_LATERAL}
+        `SELECT c.*, ${BADGE_FLAGS}, med.urls FROM cars c ${MEDIA_LATERAL}
          WHERE c.source_user_id = $1 AND c.sender_jid = 'MANUAL_ENTRY' ORDER BY c.is_sold ASC, c.created_at DESC LIMIT 100`,
         [req.user.userId]
     );

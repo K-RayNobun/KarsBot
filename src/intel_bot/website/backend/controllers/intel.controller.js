@@ -1,6 +1,6 @@
 const { pool, getReadyPool, placeholders, parsePrice, generateTextHash } = require('../../../../shared/database/main_db');
 const { recordActivity } = require('../../../services/activity');
-const { listingBadges, QUOTE_MIN_SAMPLE, OPPORTUNITY_PCT } = require('../../../services/marketQuotes');
+const { listingBadges, QUOTE_MIN_SAMPLE, OPPORTUNITY_PCT, BADGE_FLAGS } = require('../../../services/marketQuotes');
 const { resolveQuery } = require('../../../services/search');
 const { getUserTierConfig, checkPostDayLimit } = require('../../../services/tierManager');
 const { matchNewCar, matchNewPost, createNotification } = require('../../../services/matching');
@@ -87,7 +87,7 @@ exports.getAds = async (req, res) => {
 
     const count = await pool.query(`SELECT COUNT(*)::int AS total FROM cars c WHERE ${where}`, params);
     const rows = await pool.query(
-        `SELECT c.*, g.subject AS group_name, med.urls FROM cars c
+        `SELECT c.*, ${BADGE_FLAGS}, g.subject AS group_name, med.urls FROM cars c
          LEFT JOIN whatsapp_groups g ON g.id = c.group_id
          ${MEDIA_LATERAL}
          WHERE ${where} ORDER BY ${orderBy}
@@ -114,7 +114,7 @@ exports.getAdFacets = async (req, res) => {
 exports.getAdById = async (req, res) => {
     const vis = visibility(req);
     const result = await pool.query(
-        `SELECT c.*, g.subject AS group_name, med.urls FROM cars c
+        `SELECT c.*, ${BADGE_FLAGS}, g.subject AS group_name, med.urls FROM cars c
          LEFT JOIN whatsapp_groups g ON g.id = c.group_id
          ${MEDIA_LATERAL}
          WHERE c.id = $1 AND ${vis.where}`.replace('$1', `$${vis.params.length + 1}`),
@@ -204,7 +204,7 @@ exports.registerManualAd = async (req, res) => {
             `INSERT INTO cars (type, model, brand, year, price, price_text, city, characteristics, condition, user_id, source_user_id,
                                sender_jid, phone, is_direct, is_sold, content_hash)
              VALUES ('VENTE', $1, $2, $3, $4, $5, $6, $7, $8, $9, $9, 'MANUAL_ENTRY', $10, TRUE, FALSE, $11)
-             ON CONFLICT DO NOTHING RETURNING *`,
+             ON CONFLICT DO NOTHING RETURNING *, (created_at >= NOW() - INTERVAL '120 minutes') AS is_new`,
             [cleanModel.toUpperCase(), cleanModel.trim().split(/\s+/)[0].toUpperCase(), year ? String(year) : null, priceNumeric, priceText,
              city || null, parts || null, condition || 'O.C', req.user.userId, contact,
              generateTextHash(`VENTE|${cleanModel.toUpperCase()}|MANUAL`)]

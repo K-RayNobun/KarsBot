@@ -6,7 +6,7 @@ const authController = require('../controllers/auth.controller');
 const { getTierLimits, TIERS: TIER_NAMES } = require('../../../services/tierManager');
 const hubRoutes = require('./hub.routes');
 
-const heavy = rateLimit({ windowMs: 60 * 1000, max: 120, standardHeaders: 'draft-7', legacyHeaders: false });
+const heavy = rateLimit({ windowMs: 60 * 1000, max: parseInt(process.env.RATE_LIMIT_PER_MIN || '120', 10), standardHeaders: 'draft-7', legacyHeaders: false });
 
 // Account
 router.get('/me', authController.me);

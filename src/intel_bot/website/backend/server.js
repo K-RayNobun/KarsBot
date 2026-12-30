@@ -43,7 +43,8 @@ app.use(cors({
 app.use(express.json({ limit: '1mb' }));
 
 const rateLimit = require('express-rate-limit');
-const heavy = rateLimit({ windowMs: 60 * 1000, max: 120, standardHeaders: 'draft-7', legacyHeaders: false });
+// General limit of the API per IP and minute (default 120).
+const heavy = rateLimit({ windowMs: 60 * 1000, max: parseInt(process.env.RATE_LIMIT_PER_MIN || '120', 10), standardHeaders: 'draft-7', legacyHeaders: false });
 
 // --------------------------------------------------------------------- auth
 function requireAuth(req, res, next) {

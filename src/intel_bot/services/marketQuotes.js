@@ -115,14 +115,23 @@ async function attachQuote(car) {
     return quote;
 }
 
+/**
+ * SQL flags computed on the database clock: never compare a JavaScript
+ * clock with a database timestamp (servers drift, sandboxes especially).
+ */
+const BADGE_FLAGS = `(c.created_at >= NOW() - INTERVAL '${NEW_WINDOW_MIN} minutes') AS is_new, (c.flash_until > NOW()) AS is_flash, (c.urgent_until > NOW()) AS is_urgent`;
+
 /** Badges of the gallery for one listing row (computed, never declared free). */
 function listingBadges(car, now = Date.now()) {
     const badges = [];
     if (car.is_sold) { badges.push('SOLD'); return badges; }
     if (car.type === 'ACHAT') badges.push('DEMAND');
-    if (now - new Date(car.created_at).getTime() < NEW_WINDOW_MIN * 60000 && car.type === 'VENTE') badges.push('NEW');
-    if (car.flash_until && new Date(car.flash_until).getTime() > now) badges.push('FLASH');
-    if (car.urgent_until && new Date(car.urgent_until).getTime() > now) badges.push('URGENT');
+    const isNew = car.is_new !== undefined ? Boolean(car.is_new) : now - new Date(car.created_at).getTime() < NEW_WINDOW_MIN * 60000;
+    if (isNew && car.type === 'VENTE') badges.push('NEW');
+    const flash = car.is_flash !== undefined ? Boolean(car.is_flash) : Boolean(car.flash_until && new Date(car.flash_until).getTime() > now);
+    if (flash) badges.push('FLASH');
+    const urgent = car.is_urgent !== undefined ? Boolean(car.is_urgent) : Boolean(car.urgent_until && new Date(car.urgent_until).getTime() > now);
+    if (urgent) badges.push('URGENT');
     const delta = car.cote_median && Number(car.cote_sample) >= QUOTE_MIN_SAMPLE && car.price
         ? Math.round(((Number(car.price) - Number(car.cote_median)) / Number(car.cote_median)) * 100) : null;
     if (delta !== null && delta <= -OPPORTUNITY_PCT) badges.push('OPPORTUNITY');
@@ -130,4 +139,4 @@ function listingBadges(car, now = Date.now()) {
     return badges;
 }
 
-module.exports = { computeQuotes, refreshCarQuotes, quoteForCar, attachQuote, listingBadges, normKey, QUOTE_MIN_SAMPLE, OPPORTUNITY_PCT, NEW_WINDOW_MIN };
+module.exports = { computeQuotes, refreshCarQuotes, quoteForCar, attachQuote, listingBadges, normKey, BADGE_FLAGS, QUOTE_MIN_SAMPLE, OPPORTUNITY_PCT, NEW_WINDOW_MIN };

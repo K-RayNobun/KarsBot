@@ -32,7 +32,12 @@ const SYNONYMS = {
 
 /** Tokens of the query with their spelling alternatives. */
 function tokenVariants(query, vocabulary) {
-    const tokens = String(query || '').toLowerCase().replace(/[^\w\sà-ÿ]/g, ' ').split(/\s+/).filter((t) => t.length >= 2);
+    // Price expressions ("8M", "8,5M", "8 000 000", "9000k") are read as a ceiling, not as words.
+    const words = String(query || '').toLowerCase()
+        .replace(/\d+(?:[.,]\d+)?\s*(m|millions?)\b/g, ' ')
+        .replace(/\d{3,}\s*k\b/g, ' ')
+        .replace(/\d{1,3}(?:\s\d{3}){2,}\b/g, ' ');
+    const tokens = words.replace(/[^\w\sà-ÿ]/g, ' ').split(/\s+/).filter((t) => t.length >= 2);
     const out = [];
     for (const token of tokens) {
         const alts = new Set(SYNONYMS[token] || []);

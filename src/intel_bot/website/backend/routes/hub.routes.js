@@ -7,7 +7,8 @@ const rateLimit = require('express-rate-limit');
 const hub = require('../controllers/hub.controller');
 
 const router = express.Router();
-const write = rateLimit({ windowMs: 60 * 1000, max: 30, standardHeaders: 'draft-7', legacyHeaders: false });
+// Mutations of the hub (settings, flash, reviews, publishing): per IP and minute.
+const write = rateLimit({ windowMs: 60 * 1000, max: parseInt(process.env.MUTATION_LIMIT_PER_MIN || '60', 10), standardHeaders: 'draft-7', legacyHeaders: false });
 
 // Live hub
 router.get('/hub/feed', hub.getHubFeed);

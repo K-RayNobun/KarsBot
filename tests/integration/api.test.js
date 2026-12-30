@@ -16,6 +16,9 @@ process.env.JWT_SECRET = 'integration-test-secret-0123456789abcdef0123456789';
 process.env.NODE_ENV = 'test';
 process.env.ALLOW_VISITOR_LOGIN = '1';
 process.env.BCRYPT_ROUNDS = '4';
+// A suite makes hundreds of calls in one minute: the per-IP limits are lifted.
+process.env.RATE_LIMIT_PER_MIN = '10000';
+process.env.MUTATION_LIMIT_PER_MIN = '10000';
 
 const { PGlite } = require('@electric-sql/pglite');
 
@@ -584,4 +587,286 @@ test('unknown routes and errors do not leak internals', async () => {
     assert.equal(unknown.headers.get('x-powered-by'), null);
     const health = await api('GET', '/health');
     assert.equal(health.status, 200);
+});
+
+// ================================================================ hub strategy
+// Everything the "hub" strategy adds: live feed, quotes and badges, listing
+// types, freemium and declared sales, latency by tier, composed publishing,
+// daily matches, hub promotion, reviews, tolerant search.
+
+// The public /register endpoint is rate-limited (10/hour per IP): the later
+// tests create their accounts directly and sign in through the API.
+async function register(identifier, full_name) {
+    const bcrypt = require('bcryptjs');
+    const hash = await bcrypt.hash('password-pass', 4);
+    const phone = identifier.includes('@') ? `pending:${identifier}` : identifier;
+    const row = (await db.query(
+        `INSERT INTO users (phone_number, tier, language, identifier, password_hash, full_name, trial_started_at)
+         VALUES ($1, 'ASSOCIATE', 'fr', $2, $3, $4, CURRENT_TIMESTAMP) ON CONFLICT (phone_number) DO UPDATE SET identifier = EXCLUDED.identifier, full_name = EXCLUDED.full_name RETURNING id`,
+        [phone, identifier, hash, full_name])).rows[0];
+    const res = await api('POST', '/login', null, { identifier, password: 'password-pass' });
+    if (res.status !== 200) throw new Error(`login ${identifier}: ${res.status}`);
+    return { token: res.data.token, id: row.id };
+}
+
+test('the live feed shows dated real events, named only with the author visible', async () => {
+    const alice = globalThis.__alice;
+    const feed = await api('GET', '/hub/feed?scope=collective', alice);
+    assert.equal(feed.status, 200);
+    const types = new Set(feed.data.items.map((e) => e.type));
+    assert.ok(types.has('NEW_AD'), 'an extracted sale is an event');
+    assert.ok(types.has('NEW_DEMAND'), 'an extracted demand is an event');
+    const mine = feed.data.items.find((e) => e.type === 'NEW_AD' && e.is_mine);
+    assert.ok(mine, 'the author recognises his own events');
+    assert.equal(mine.actor_name, 'Alice', 'the member whose groups yielded the listing is named when he accepted to appear');
+    assert.ok(mine.created_at, 'every event is dated');
+    assert.equal(mine.phone, undefined, 'never a phone number in the feed');
+
+    // A member who hides from the feed keeps his events, without his name to others.
+    const hidden = await register('hidden@kars.test', 'Hidden Person');
+    await pool.query('UPDATE users SET activity_visible = FALSE WHERE id = $1', [hidden.id]);
+    const { recordActivity } = require('../../src/intel_bot/services/activity');
+    await recordActivity({ type: 'AD_PUBLISHED', user: { id: hidden.id, full_name: 'Hidden Person', identifier: 'hidden@kars.test', activity_visible: false }, scope: 'collective', payload: { model: 'Hilux' }, emit: false });
+    const own = await api('GET', '/hub/feed?scope=personal', hidden.token);
+    assert.ok(own.data.items.some((e) => e.type === 'AD_PUBLISHED'), 'his own event stays visible to him');
+    const collective = (await api('GET', '/hub/feed', alice)).data.items;
+    assert.ok(!collective.some((e) => e.actor_name === 'Hidden Person'), 'hidden members are not named to others');
+
+    const stats = await api('GET', '/hub/stats', alice);
+    assert.ok(stats.data.adsToday >= 1 && stats.data.demandsToday >= 1, 'counters are computed on real rows');
+    assert.ok(stats.data.activeMembers >= 1);
+    const visitorFeed = await api('GET', '/hub/feed', globalThis.__visitor);
+    assert.equal(visitorFeed.status, 200);
+    assert.ok(visitorFeed.data.items.every((e) => e.is_mine === true), 'a visitor sees no other member');
+    const settings = await api('PUT', '/hub/settings', hidden.token, { activity_visible: false });
+    assert.equal(settings.data.activity_visible, false);
+});
+
+test('market quotes appear above the sample floor and flag opportunities', async () => {
+    const alice = globalThis.__alice;
+    const aliceRow = (await db.query(`SELECT id FROM users WHERE identifier = 'alice@kars.test'`)).rows[0];
+    for (let i = 0; i < 11; i += 1) {
+        await pool.query(
+            `INSERT INTO cars (type, model, brand, year, price, price_text, city, user_id, sender_jid, source_user_id, content_hash)
+             VALUES ('VENTE', 'TOYOTA RAV4', 'TOYOTA', '2019', $1, $2, 'Douala', $3, '237690000009', $3, $4)`,
+            [10000000 + i * 100000, `${10000000 + i * 100000} FCFA`, aliceRow.id, `quote-${i}`]
+        );
+    }
+    const { computeQuotes } = require('../../src/intel_bot/services/marketQuotes');
+    const result = await computeQuotes();
+    assert.ok(result.segments >= 1, 'one quote segment exists');
+    const quote = await api('GET', '/market/quote?model=rav4&year=2019&city=Douala', alice);
+    assert.equal(quote.status, 200);
+    assert.ok(quote.data.price_median >= 10000000 && quote.data.price_median <= 11000000);
+    const many = (await api('GET', '/market/quotes', alice)).data;
+    assert.ok(many.some((q) => q.model === 'toyotarav4'));
+    // A listing far under the median is an opportunity, with its own event.
+    const low = (await pool.query(
+        `INSERT INTO cars (type, model, brand, year, price, price_text, city, user_id, sender_jid, source_user_id, content_hash)
+         VALUES ('VENTE', 'Toyota Rav 4', 'TOYOTA', '2019', 8500000, '8,5M', 'Douala', $1, '237690000009', $1, 'quote-low') RETURNING *`, [aliceRow.id])).rows[0];
+    const { attachQuote } = require('../../src/intel_bot/services/marketQuotes');
+    const attached = await attachQuote(low);
+    assert.equal(attached.opportunity, true);
+    assert.ok(attached.delta_pct <= -8);
+    const opp = await api('GET', '/ads?badge=opportunity', alice);
+    assert.equal(opp.data.total, 1);
+    assert.equal(opp.data.items[0].id, low.id);
+    assert.ok(opp.data.items[0].badges.includes('OPPORTUNITY'));
+    assert.ok(opp.data.items[0].quote && opp.data.items[0].quote.median === attached.median, 'the quote travels with the listing');
+    const night = await api('GET', '/hub/night?hours=1', alice);
+    assert.ok(night.data.opportunities.some((c) => c.id === low.id), 'the morning view lists the opportunity');
+});
+
+test('listing types: flash and urgent are declared by the owner, and expire', async () => {
+    const { token, id } = await register('flash@kars.test', 'Flash Owner');
+    const created = await api('POST', '/ads/manual', token, { model: 'Hilux 2021', price: '25000000', city: 'Douala' });
+    assert.equal(created.status, 201);
+    const carId = created.data.id;
+    assert.ok(created.data.car.badges.includes('NEW'), 'a fresh listing is NEW');
+    const bad = await api('POST', `/ads/${carId}/flash`, globalThis.__alice, { hours: 48 });
+    assert.equal(bad.status, 404, 'only the owner declares a flash sale');
+    const flash = await api('POST', `/ads/${carId}/flash`, token, { hours: 200, price: '22000000' });
+    assert.equal(flash.status, 200);
+    assert.ok(flash.data.car.badges.includes('FLASH'));
+    assert.equal(flash.data.car.price, 22000000, 'the flash price applies');
+    assert.equal(flash.data.car.is_flash, true, 'the flash flag comes from the database clock');
+    assert.ok(flash.data.car.flash_until, 'and the sale ends at a given date');
+    const urgent = await api('POST', `/ads/${carId}/urgent`, token, { until: new Date(Date.now() + 2 * 86400000).toISOString() });
+    assert.ok(urgent.data.car.badges.includes('URGENT'));
+    const list = await api('GET', `/ads?badge=flash`, token);
+    assert.equal(list.data.total, 1);
+    const off = await api('DELETE', `/ads/${carId}/flash`, token);
+    assert.equal(off.data.success, true);
+    const cleared = await api('GET', `/ads/${carId}`, token);
+    assert.ok(!cleared.data.badges.includes('FLASH') && cleared.data.badges.includes('URGENT'));
+    const feed = (await api('GET', '/hub/feed', token)).data.items;
+    assert.ok(feed.some((e) => e.type === 'FLASH_DECLARED'), 'a flash sale is an event of the hub');
+    await api('DELETE', `/ads/${carId}/urgent`, token);
+    void id;
+});
+
+test('declared sales: commission on the margin, trial bonus capped at 45 days', async () => {
+    const { token } = await register('seller@kars.test', 'Seller Sam');
+    const before = await api('GET', '/subscription', token);
+    assert.ok(before.data.trial.daysLeft > 25 && before.data.trial.daysLeft <= 30, 'the first month is free');
+    assert.equal(before.data.trial.bonus_per_sale, 15);
+    assert.equal(before.data.trial.max_days, 45);
+    assert.equal(before.data.commission_rate, 0.15);
+    let bonusTotal = 0;
+    for (let i = 0; i < 3; i += 1) {
+        const car = await api('POST', '/ads/manual', token, { model: `Selling Car ${i}`, price: '8000000', city: 'Douala' });
+        assert.equal(car.status, 201);
+        const notMine = await api('POST', `/ads/${car.data.id}/sold`, globalThis.__alice, { margin: 500000 });
+        assert.equal(notMine.status, 404, 'nobody else declares my sale');
+        const sold = await api('POST', `/ads/${car.data.id}/sold`, token, { sale_price: 8000000, margin: 200000 });
+        assert.equal(sold.status, 200);
+        assert.equal(sold.data.commission_amount, 30000, '15% of the declared margin, never of the price');
+        bonusTotal += sold.data.bonus_days;
+        assert.equal(sold.data.bonus_days, i === 0 ? 15 : 0, 'the bonus stops at 45 days in total (30 + 15)');
+    }
+    assert.equal(bonusTotal, 15);
+    const sales = await api('GET', '/sales', token);
+    assert.equal(sales.data.items.length, 3);
+    assert.equal(sales.data.totals.commission, 90000);
+    const after = await api('GET', '/subscription', token);
+    assert.equal(after.data.trial.granted, 45, '30 + two bonuses of 15');
+    const member = await api('GET', `/members/${sales.data.items[0].user_id}`, token);
+    assert.equal(member.data.display_name, 'Seller S.');
+    assert.equal(member.data.sales_count, 3, 'declared sales build the reputation');
+    assert.equal(member.data.verified, false, 'not verified until WhatsApp is paired');
+    const feed = (await api('GET', '/hub/feed', globalThis.__alice)).data.items;
+    assert.ok(feed.some((e) => e.type === 'CAR_SOLD' && e.actor_name === 'Seller S.'), 'a declared sale is shown to everyone');
+});
+
+test('demand latency: a lower tier sees a demand hours later', async () => {
+    const { clearTierCache } = require('../../src/intel_bot/services/tierManager');
+    const { token } = await register('late@kars.test', 'Late Larry');
+    const uid = (await db.query(`SELECT id FROM users WHERE identifier = 'late@kars.test'`)).rows[0].id;
+    await pool.query(
+        `INSERT INTO cars (type, model, price_text, city, user_id, sender_jid, source_user_id, content_hash)
+         VALUES ('ACHAT', 'HONDA CRV', '9M', 'Douala', $1, 'x', $1, 'late-1')`, [uid]);
+    await pool.query(`UPDATE user_tier_limits SET demand_delay_minutes = 360 WHERE tier = 'ASSOCIATE'`);
+    clearTierCache();
+    try {
+        const hidden = await api('GET', '/ads?type=ACHAT', token);
+        assert.equal(hidden.data.total, 0, 'a fresh demand is not shown to the free tier');
+        const night = await api('GET', '/hub/night', token);
+        assert.equal(night.data.demands.length, 0, 'nor in the morning view');
+        const premium = await api('GET', '/tiers', token);
+        assert.equal(premium.data.ASSOCIATE.demandDelayMinutes, 360);
+        assert.equal(premium.data.PREMIUM.demandDelayMinutes, 0, 'a higher tier sees it at once');
+        assert.equal(premium.data.ASSOCIATE.hubCars, 2, 'the free tier gets two promoted cars');
+        await pool.query(`UPDATE cars SET created_at = NOW() - INTERVAL '7 hours' WHERE content_hash = 'late-1'`);
+        const shown = await api('GET', '/ads?type=ACHAT', token);
+        assert.equal(shown.data.total, 1, 'after the delay, the demand is visible');
+    } finally {
+        await pool.query(`UPDATE user_tier_limits SET demand_delay_minutes = 0 WHERE tier = 'ASSOCIATE'`);
+        clearTierCache();
+    }
+});
+
+test('composed publishing: one fiche, several targets, price per send, scheduled', async () => {
+    const { token } = await register('publisher@kars.test', 'Publisher Pat');
+    const uid = (await db.query(`SELECT id FROM users WHERE identifier = 'publisher@kars.test'`)).rows[0].id;
+    const jid = '237690000777@s.whatsapp.net';
+    await adapterSessions.set(jid, { status: 'QR_CODE', pairingCode: '7777-7777', connected: false });
+    const link = await api('POST', '/whatsapp/link', token, { phone: '237690000777' });
+    assert.equal(link.status, 201);
+    connectAdapter(jid, 'CONNECTED');
+    await api('GET', '/whatsapp/status', token);
+    await db.query(`INSERT INTO whatsapp_groups (id, subject) VALUES ('120363777@g.us', 'Groupe Publisher') ON CONFLICT DO NOTHING`);
+    await pool.query(`INSERT INTO user_groups (user_id, group_id) VALUES ($1, '120363777@g.us') ON CONFLICT DO NOTHING`, [uid]);
+
+    const car = await api('POST', '/ads/manual', token, { model: 'LAND CRUISER', price: '45000000', city: 'Douala', fuel: 'Diesel' });
+    const cars = await api('GET', '/my/cars', token);
+    assert.equal(cars.data.cars.length, 1, 'the fiche is saved on the account');
+    assert.ok(cars.data.groups.some((g) => g.id === '120363777@g.us'), 'his publication groups are listed');
+
+    const preview = await api('GET', `/broadcast/preview?car_id=${car.data.id}&price=43000000`, token);
+    assert.ok(preview.data.text.includes('43 000 000 FCFA'), 'the price toggle shows in the message');
+    assert.ok(preview.data.text.includes('LAND CRUISER') && preview.data.text.includes('Kars'));
+
+    const notConnected = await api('POST', '/broadcast/compose', globalThis.__alice, { car_id: car.data.id, group_ids: ['120363777@g.us'] });
+    assert.ok([404, 409].includes(notConnected.status), 'only the owner of the fiche, with a connected account');
+
+    const queued = await api('POST', '/broadcast/compose', token, {
+        car_id: car.data.id, group_ids: ['120363777@g.us'], contacts: ['237690000123'], price: 43000000, commission: '150k',
+    });
+    assert.equal(queued.status, 202);
+    assert.equal(queued.data.targets, 2, 'one group and one contact');
+    assert.ok(queued.data.text.includes('Commission: 150k'));
+    assert.ok(!/transféré|forwarded/i.test(queued.data.text), 'an original message, never a forward');
+    const out = await api('GET', '/outbound', token);
+    const toTargets = out.data.filter((r) => r.status === 'pending' && r.jid !== '237690000777@s.whatsapp.net');
+    assert.equal(toTargets.length, 2, 'one row per target (the pairing notice to the owner is separate)');
+    const cancel = await api('DELETE', `/outbound/${out.data[0].id}`, token);
+    assert.equal(cancel.data.success, true);
+    const unknownGroup = await api('POST', '/broadcast/compose', token, { car_id: car.data.id, group_ids: ['120369999@g.us'] });
+    assert.equal(unknownGroup.status, 403, 'only groups the account is really in');
+    const later = await api('POST', '/broadcast/compose', token, { car_id: car.data.id, group_ids: ['120363777@g.us'], not_before: new Date(Date.now() + 3600000).toISOString() });
+    assert.equal(later.status, 202);
+    const { dispatchDue } = require('../../src/intel_bot/whatsapp_bot/outbound');
+    await dispatchDue(20);
+    const delivered = (await api('GET', '/outbound', token)).data;
+    assert.ok(delivered.some((r) => r.status === 'sent'), 'the dispatcher sends what is due');
+    assert.ok(delivered.filter((r) => r.status === 'pending').length >= 1, 'and leaves what is scheduled for later');
+    const mine = (await api('GET', '/hub/feed?scope=personal', token)).data.items;
+    assert.ok(mine.some((e) => e.type === 'BROADCAST_DELIVERED'), 'the delivery is a personal event');
+});
+
+test('daily matches link demands of my feed with my stock, and wanted cars with fresh listings', async () => {
+    const { token } = await register('matcher@kars.test', 'Matcher Max');
+    const uid = (await db.query(`SELECT id FROM users WHERE identifier = 'matcher@kars.test'`)).rows[0].id;
+    await api('POST', '/ads/manual', token, { model: 'FORD RANGER', price: '28000000', city: 'Douala' });
+    await pool.query(
+        `INSERT INTO cars (type, model, price_text, city, user_id, sender_jid, source_user_id, content_hash)
+         VALUES ('ACHAT', 'FORD RANGER', '30M', 'Douala', $1, 'x', $1, 'match-1')`, [uid]);
+    await pool.query(
+        `INSERT INTO cars (type, model, price_text, city, user_id, sender_jid, source_user_id, content_hash)
+         VALUES ('VENTE', 'MERCEDES C300', '12M', 'Douala', $1, 'x', $1, 'match-2')`, [uid]);
+    const wanted = await api('POST', '/wanted-cars', token, { model: 'MERCEDES C300' });
+    assert.equal(wanted.status, 201);
+    const matches = await api('GET', '/hub/matches', token);
+    assert.equal(matches.data.count, 2);
+    assert.ok(matches.data.matches.some((m) => m.kind === 'DEMAND_FOR_MY_STOCK' && m.car.model === 'FORD RANGER'));
+    assert.ok(matches.data.matches.some((m) => m.kind === 'WANTED_FOUND' && m.car.model === 'MERCEDES C300'));
+    const personal = (await api('GET', '/hub/feed?scope=personal', token)).data.items;
+    assert.ok(personal.some((e) => e.type === 'ALERT_CREATED'), 'the alert is a personal event');
+});
+
+test('hub promotion shows saved cars to a fresh sample of other members', async () => {
+    const { token } = await register('promoted@kars.test', 'Promoted Paula');
+    const uid = (await db.query(`SELECT id FROM users WHERE identifier = 'promoted@kars.test'`)).rows[0].id;
+    await api('POST', '/ads/manual', token, { model: 'LEXUS NX300', price: '15000000', city: 'Douala' });
+    await pool.query(`UPDATE users SET wa_status = 'CONNECTED', hub_promotion = TRUE, activity_visible = TRUE WHERE id = $1`, [uid]);
+    await pool.query(`UPDATE users SET activity_visible = TRUE WHERE id <> $1 AND is_visitor = FALSE`, [uid]);
+    const { runHubPromotionPass } = require('../../src/intel_bot/services/hubPromotion');
+    const pass = await runHubPromotionPass();
+    assert.ok(pass.shown >= 1, 'members saw the car');
+    const stats = await api('GET', '/hub/promotions', token);
+    assert.ok(stats.data.total >= 1);
+    assert.equal(stats.data.quota, 2, 'the free tier has two promoted cars');
+    const rows = (await db.query('SELECT shown_user_id FROM hub_promotions')).rows;
+    assert.ok(!rows.some((r) => r.shown_user_id === uid && r.owner_user_id === uid), 'a car is never shown to its own owner');
+    const again = await runHubPromotionPass();
+    assert.equal(again.shown, 0, 'one pass per member per day');
+    const off = await api('PUT', '/hub/settings', token, { hub_promotion: false });
+    assert.equal(off.data.hub_promotion, false);
+    const feedItem = (await api('GET', '/hub/feed', globalThis.__alice)).data.items;
+    assert.ok(feedItem.some((e) => e.type === 'AD_PUBLISHED' && e.actor_name === 'Promoted P.'), 'publishing a fiche is a hub event');
+});
+
+test('tolerant search and the night digest', async () => {
+    const alice = globalThis.__alice;
+    const misspelled = await api('GET', '/ads?q=toyotta', alice);
+    assert.ok(misspelled.data.total >= 10, '"toyotta" finds the Toyotas');
+    assert.ok(misspelled.data.expanded.includes('toyota'), 'the spelling alternative is returned to the interface');
+    const price = await api('GET', '/ads?q=rav4 8,5M', alice);
+    assert.equal(price.data.total, 1, 'the RAV4 under 8,5M');
+    const { buildDigest } = require('../../src/intel_bot/services/digest');
+    const aliceRow = (await db.query(`SELECT id FROM users WHERE identifier = 'alice@kars.test'`)).rows[0];
+    await pool.query('INSERT INTO wanted_cars (user_id, make, model, is_active) VALUES ($1, $2, $3, TRUE) ON CONFLICT DO NOTHING', [aliceRow.id, 'RAV4', 'Rav4']);
+    const text = await buildDigest(aliceRow.id, { demandDelayMinutes: 0 });
+    assert.ok(/RAV4|Rien de nouveau/.test(text));
+    assert.ok(text.endsWith('30 secondes.'));
 });
