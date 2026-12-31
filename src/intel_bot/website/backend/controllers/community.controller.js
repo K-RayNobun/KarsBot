@@ -452,6 +452,20 @@ exports.unsold = async (req, res) => {
     }
 };
 
+/** GET /prospects — the listings I follow as leads, by status (brief §4.1: "prospects"). */
+exports.listProspects = async (req, res) => {
+    if (req.user.visitor) return res.json({ items: [] });
+    const rows = await pool.query(
+        `SELECT l.status, l.notes, l.updated_at, c.id, c.model, c.brand, c.year, c.city, c.price, c.price_text, c.is_sold, c.type, med.urls
+         FROM car_leads l JOIN cars c ON c.id = l.car_id ${MEDIA_LATERAL}
+         WHERE l.user_id = $1 AND l.status IN ('INTERESTED', 'CONTACTED') AND c.hidden_at IS NULL
+         ORDER BY (l.status = 'CONTACTED') DESC, l.updated_at DESC LIMIT 100`,
+        [req.user.userId]
+    );
+    res.set('Cache-Control', 'no-store');
+    res.json({ items: rows.rows.map((r) => ({ id: r.id, model: r.model, year: r.year, city: r.city, price: r.price, price_text: r.price_text, is_sold: r.is_sold, type: r.type, status: r.status, notes: r.notes, updated_at: r.updated_at, image: withMediaUrls(r).media_urls[0] || null })) });
+}
+
 // -------------------------------------------------------- message templates
 
 async function templateQuota(userId, tier) {
@@ -597,6 +611,20 @@ exports.undoBroadcast = async (req, res) => {
         [req.user.userId, ids]
     );
     res.json({ success: true, cancelled: r.rows.length });
+};
+
+/** PUT /ads/:id/sale-margin { margin } — the margin of a declared sale, stated after the fact; the commission follows. */
+exports.setSaleMargin = async (req, res) => {
+    const margin = req.body?.margin == null || req.body.margin === '' ? null : Math.round(Number(req.body.margin));
+    if (margin !== null && (!Number.isFinite(margin) || margin < 0 || margin > SALE_PRICE_MAX)) return res.status(400).json({ error: 'Marge invalide.' });
+    const carId = parseIntParam(req.params.id, 0);
+    const car = (await pool.query('SELECT id FROM cars WHERE id = $1 AND source_user_id = $2 AND is_sold = TRUE AND (is_direct = TRUE OR sender_jid = \'MANUAL_ENTRY\')', [carId, req.user.userId])).rows[0];
+    if (!car) return res.status(404).json({ error: 'Seul le propriétaire déclare la marge de sa vente.' });
+    const rate = parseFloat(process.env.COMMISSION_RATE || '0.15');
+    const commission = margin === null ? null : Math.round(margin * rate);
+    await pool.query('UPDATE cars SET sale_margin = $2, updated_at = NOW() WHERE id = $1', [carId, margin]);
+    await pool.query('UPDATE sales_ledger SET margin_amount = $2, commission_amount = $3 WHERE car_id = $1', [carId, margin, commission]);
+    res.json({ success: true, margin, commission_amount: commission });
 };
 
 module.exports = {

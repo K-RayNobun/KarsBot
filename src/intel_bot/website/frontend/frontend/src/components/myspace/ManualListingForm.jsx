@@ -6,7 +6,7 @@ import { useApi, useAsync, useTiers } from '../../lib/hooks';
 import { NumberInput, SelectInput, TextArea, TextInput } from '../FormFields';
 
 /** Manual listing (`POST /ads/manual`), limited by the tier stock quota. */
-export default function ManualListingForm() {
+export default function ManualListingForm({ onCreated = null }) {
   const { t } = useTranslation();
   const { tier } = useTiers();
   const { run, pending } = useAsync();
@@ -32,9 +32,10 @@ export default function ManualListingForm() {
       phone: form.phone || undefined,
       inventoryId: form.inventoryId || undefined,
     };
-    const { ok } = await run(() => api.post('/ads/manual', body));
+    const { ok, data } = await run(() => api.post('/ads/manual', body).then((r) => r.data));
     if (ok) {
       toast.success(t('manual.created'));
+      onCreated?.(data.id);
       setForm(emptyForm());
       notifyRefresh('ads');
       inventories.reload();

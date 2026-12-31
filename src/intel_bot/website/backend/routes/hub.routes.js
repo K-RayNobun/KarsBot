@@ -27,6 +27,7 @@ router.put('/hub/settings', write, hub.putHubSettings);
 router.get('/hub/cards', community.getCards);
 router.get('/hub/closed', community.getClosedDeals);
 router.get('/hub/recap', community.getRecap);
+router.get('/prospects', community.listProspects);
 
 // Market quotes ("cote Kars", 15 / 5 rule)
 router.get('/market/quotes', hub.listQuotes);
@@ -49,6 +50,7 @@ router.put('/ads/:id/favorite', write, community.setFavorite);
 router.patch('/ads/:id/price', write, community.updatePrice);
 router.put('/ads/:id/commission', write, community.setCommission);
 router.post('/ads/:id/unsold', write, community.unsold);
+router.put('/ads/:id/sale-margin', write, community.setSaleMargin);
 
 // Reports (one mandatory reason) and their undo
 router.post('/ads/:id/reports', write, (req, res) => reportRoute(req, res));

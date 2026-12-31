@@ -1,39 +1,46 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, MapPin, MessageCircle, Send, Tag, Zap } from 'lucide-react';
+import { ArrowLeft, Ban, CheckCircle2, Eye, Flag, HandCoins, MapPin, Search, Send, Tag, Zap } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { api, errorMessage, notifyRefresh } from '../lib/api';
 import { useApi, useAsync } from '../lib/hooks';
 import { useAuth } from '../lib/auth.jsx';
-import { conditionLabel, formatDate, formatMoney, quoteDelta, waLink } from '../lib/format';
+import { conditionLabel, formatDate, formatMoney, originLabel, quoteDelta } from '../lib/format';
 import { Badges } from '../components/CarCard';
 import { EmptyState, Spinner } from '../components/Feedback';
 import Modal from '../components/Modal';
+import { ExchangeSheet, ComparablesSheet, ReportSheet } from '../components/hub/Sheets';
+import { useUndo } from '../components/Undo';
 import CarGallery from '../components/car/CarGallery';
 import LeadStatusForm from '../components/car/LeadStatusForm';
 import AddToInventory from '../components/car/AddToInventory';
 
 function chips(car) {
-  return String(car.characteristics || '').split(/\s*[|;,]\s*/).map((s) => s.trim()).filter(Boolean);
+    return String(car.characteristics || '').split(/\s*[|;,]\s*/).map((s) => s.trim()).filter(Boolean);
 }
 
+/**
+ * The page of a listing. The actions follow the brief: the WhatsApp answer
+ * stays inside Kars (a queued reply), a sale is declared at once with an
+ * undo, the cote opens the comparables, a listing is reported in one gesture.
+ */
 export default function CarDetail() {
   const { t } = useTranslation();
   const { id } = useParams();
   const { user } = useAuth();
-  const [confirmSold, setConfirmSold] = useState(false);
-  const [sale, setSale] = useState({ sale_price: '', margin: '' });
-  const [soldResult, setSoldResult] = useState(null);
-  const [flashOpen, setFlashOpen] = useState(false);
+  const { offer } = useUndo();
+  const [confirmFlash, setConfirmFlash] = useState(false);
   const [urgentOpen, setUrgentOpen] = useState(false);
   const [flashForm, setFlashForm] = useState({ hours: 48, price: '' });
   const [urgentUntil, setUrgentUntil] = useState('');
+  const [sheet, setSheet] = useState(null); // exchange | compare | report
+  const [margin, setMargin] = useState('');
+  const [marginOpen, setMarginOpen] = useState(false);
   const { run, pending } = useAsync();
   const { data: car, loading, error, reload } = useApi(() => api.get(`/ads/${id}`, { silent: true }).then((r) => r.data), [id]);
-  const subscription = useApi(() => api.get('/subscription', { silent: true }).then((r) => r.data), []);
 
-  useEffect(() => { setConfirmSold(false); setSoldResult(null); setFlashOpen(false); setUrgentOpen(false); }, [id]);
+  useEffect(() => { setConfirmFlash(false); setUrgentOpen(false); setSheet(null); setMarginOpen(false); setMargin(''); }, [id]);
 
   if (loading && !car) return <Spinner full />;
   if (error) {
@@ -41,7 +48,7 @@ export default function CarDetail() {
       <div className="lux-container kars-page">
         <EmptyState
           title={t(error.response?.status === 404 ? 'car.not_found' : 'common.error_generic')}
-          action={<Link to="/" className="lux-btn lux-btn-primary">{t('common.back_home')}</Link>}
+          action={<Link to="/hub" className="lux-btn lux-btn-primary">{t('common.back_home')}</Link>}
         />
       </div>
     );
@@ -49,10 +56,10 @@ export default function CarDetail() {
   if (!car) return null;
 
   const isVisitor = Boolean(user?.isVisitor);
-  const contact = car.contact_visible ? waLink(car.phone || car.sender_jid) : null;
   const fields = [
-    [t('car.year'), car.year],
-    [t('car.city'), car.city],
+    [t('car.year'), car.year || '—'],
+    [t('car.city'), car.city || '—'],
+    [t('car.origin'), originLabel(car.origin)],
     [t('car.condition'), car.condition ? conditionLabel(car.condition) : null],
     [t('car.brand'), car.brand],
     [t('car.price'), car.price_text],
@@ -60,29 +67,24 @@ export default function CarDetail() {
     [t('car.group'), car.group_name],
   ].filter(([, v]) => v);
 
-  // Declared sale: the price and the margin are optional, the commission and
-  // the trial bonus are computed by the platform and shown before closing.
-  const rate = Number(subscription.data?.commission_rate ?? 0.15);
-  const bonusPerSale = Number(subscription.data?.trial?.bonus_per_sale ?? 15);
-  const marginNumber = parseInt(String(sale.margin || '').replace(/[^0-9]/g, ''), 10);
-
   const markSold = async () => {
-    const { ok, data } = await run(() => api.post(`/ads/${car.id}/sold`, {
-      sale_price: sale.sale_price || undefined,
-      margin: sale.margin || undefined,
-    }).then((r) => r.data));
-    if (ok) {
-      setSoldResult(data);
-      toast.success(t('car.marked_sold'));
-      setConfirmSold(false);
-      reload();
-      notifyRefresh('hub');
-    }
+    // At once, no blocking dialog: the undo banner follows for 5 seconds (brief §2.4).
+    const { ok, data, error: err } = await run(() => api.post(`/ads/${car.id}/sold`, {}).then((r) => r.data));
+    if (!ok) { toast.error(errorMessage(err)); return; }
+    toast.success(t('car.sold_done', { days: data.bonus_days || 0 }));
+    reload();
+    notifyRefresh('hub');
+    offer(t('car.sold_undo'), async () => {
+      const undone = await api.post(`/ads/${car.id}/unsold`, {}).then((r) => r.data).catch(() => null);
+      if (undone) { toast.success(t('car.sold_undone')); reload(); notifyRefresh('hub'); }
+    });
   };
 
+  // The commission shows next to the sale (brief §9.3): 15 % of the declared margin, live while typing.
+  const commissionPreview = Math.round((parseInt(String(margin).replace(/[^0-9]/g, ''), 10) || 0) * 0.15);
   const setFlash = async () => {
     const { ok } = await run(() => api.post(`/ads/${car.id}/flash`, { hours: flashForm.hours, price: flashForm.price || undefined }));
-    if (ok) { toast.success(t('car.flash_set')); setFlashOpen(false); reload(); }
+    if (ok) { toast.success(t('car.flash_set')); setConfirmFlash(false); reload(); }
   };
   const clearFlash = async () => {
     const { ok } = await run(() => api.delete(`/ads/${car.id}/flash`));
@@ -90,29 +92,41 @@ export default function CarDetail() {
   };
   const setUrgent = async () => {
     if (!urgentUntil) return;
-    const { ok, error } = await run(() => api.post(`/ads/${car.id}/urgent`, { until: new Date(urgentUntil).toISOString() }));
-    if (ok) { toast.success(t('car.urgent_set')); setUrgentOpen(false); reload(); } else toast.error(errorMessage(error));
+    const { ok, error: err } = await run(() => api.post(`/ads/${car.id}/urgent`, { until: new Date(urgentUntil).toISOString() }).then((r) => r.data));
+    if (ok) { toast.success(t('car.urgent_set')); setUrgentOpen(false); reload(); } else toast.error(errorMessage(err));
   };
   const clearUrgent = async () => {
     const { ok } = await run(() => api.delete(`/ads/${car.id}/urgent`));
     if (ok) { toast.success(t('car.urgent_cleared')); reload(); }
   };
+  const saveMargin = async (e) => {
+    e.preventDefault();
+    const value = margin.replace(/[^0-9]/g, '') ? margin : '';
+    const { ok, data, error: err } = await run(() => api.put(`/ads/${car.id}/sale-margin`, { margin: value || '' }).then((r) => r.data));
+    if (!ok) { toast.error(errorMessage(err)); return; }
+    toast.success(data.commission_amount ? t('car.margin_saved', { commission: formatMoney(data.commission_amount) }) : t('car.margin_cleared'));
+    setMarginOpen(false);
+    reload();
+  };
 
   const delta = quoteDelta(car);
-  const ownListing = car.is_mine && car.is_direct && !car.is_sold;
+  const ownListing = car.is_mine && car.is_direct;
+  const canAnswer = !isVisitor && car.reply_to;
 
   return (
     <div className="lux-container kars-page">
-      <Link to="/" className="kars-back"><ArrowLeft size={16} aria-hidden="true" /> {t('registry.title')}</Link>
+      <Link to="/hub" className="kars-back"><ArrowLeft size={16} aria-hidden="true" /> {t('nav.hub')}</Link>
 
       <div className="kars-detail">
         <CarGallery car={car} />
 
         <section className="kars-detail-main" aria-labelledby="car-title">
           <Badges car={car} showMine />
-          <h1 id="car-title" className="serif kars-title kars-title--page">{car.model || '—'}</h1>
+          <h1 id="car-title" className="kars-title kars-title--page">{car.model || '—'}</h1>
           <p className="kars-price kars-price--big">{car.price_text || t('car.price_on_request')}</p>
           {car.city && <p className="kars-muted"><MapPin size={14} aria-hidden="true" /> {car.city}</p>}
+          {car.hidden && <p className="kars-hint" role="status"><Ban size={14} aria-hidden="true" /> {t('car.hidden_notice')}</p>}
+          {car.early_viewers > 0 && <p className="kars-hint" role="status"><Eye size={14} aria-hidden="true" /> {t('hub.already_seen')}</p>}
 
           {car.quote?.median && (
             <div className={`kars-quote ${delta !== null && delta <= -8 ? 'kars-quote--under' : ''}`}>
@@ -123,7 +137,7 @@ export default function CarDetail() {
                   {delta < 0 ? t('car.quote_under', { pct: Math.abs(delta) }) : delta > 0 ? t('car.quote_over', { pct: delta }) : t('car.quote_at')}
                 </span>
               )}
-              <span className="kars-quote-sample">{t('car.quote_sample', { count: car.quote.sample })}</span>
+              <span className="kars-quote-sample">{t('car.quote_sample', { count: car.quote.sample, origin: originLabel(car.origin) })}</span>
             </div>
           )}
           {car.flash_until && !car.is_sold && (
@@ -149,22 +163,35 @@ export default function CarDetail() {
           )}
 
           <div className="kars-row kars-actions">
-            {contact ? (
-              <a href={contact} className="lux-btn lux-btn-primary" target="_blank" rel="noopener noreferrer">
-                <MessageCircle size={18} aria-hidden="true" /> {t('car.contact')}
-              </a>
-            ) : (
-              <span className="kars-tag kars-tag--muted" title={t('car.via_platform_hint')}>{t('car.via_platform')}</span>
+            {canAnswer && (
+              <button type="button" className="lux-btn lux-btn-primary" onClick={() => setSheet('exchange')}>
+                <Send size={18} aria-hidden="true" /> {t('reply.title')}
+              </button>
             )}
+            {!isVisitor && (
+              <button type="button" className="lux-btn" onClick={() => setSheet('exchange')}>
+                {t('comment.title')}
+              </button>
+            )}
+            <button type="button" className="lux-btn" onClick={() => setSheet('compare')}>
+              <Search size={18} aria-hidden="true" /> {t('hub.compare')}
+            </button>
             {ownListing && (
               <>
                 <Link to={`/publier?car=${car.id}`} className="lux-btn lux-btn-primary">
                   <Send size={18} aria-hidden="true" /> {t('car.publish')}
                 </Link>
-                <button type="button" className="lux-btn" onClick={() => setConfirmSold(true)}>
-                  <CheckCircle2 size={18} aria-hidden="true" /> {t('car.mark_sold')}
-                </button>
+                {!car.is_sold && (
+                  <button type="button" className="lux-btn" onClick={markSold} disabled={pending}>
+                    <CheckCircle2 size={18} aria-hidden="true" /> {t('car.mark_sold')}
+                  </button>
+                )}
               </>
+            )}
+            {!isVisitor && !ownListing && (
+              <button type="button" className="lux-btn" onClick={() => setSheet('report')}>
+                <Flag size={18} aria-hidden="true" /> {t('hub.report')}
+              </button>
             )}
           </div>
 
@@ -172,10 +199,15 @@ export default function CarDetail() {
             <div className="kars-row kars-owner-actions">
               {car.flash_until
                 ? <button type="button" className="lux-btn lux-btn--sm" onClick={clearFlash}>{t('car.flash_clear')}</button>
-                : <button type="button" className="lux-btn lux-btn--sm" onClick={() => setFlashOpen(true)}><Zap size={16} aria-hidden="true" /> {t('car.flash_set')}</button>}
+                : <button type="button" className="lux-btn lux-btn--sm" onClick={() => setConfirmFlash(true)} disabled={car.is_sold}><Zap size={16} aria-hidden="true" /> {t('car.flash_set')}</button>}
               {car.urgent_until
                 ? <button type="button" className="lux-btn lux-btn--sm" onClick={clearUrgent}>{t('car.urgent_clear')}</button>
-                : <button type="button" className="lux-btn lux-btn--sm" onClick={() => setUrgentOpen(true)}>{t('car.urgent_set')}</button>}
+                : <button type="button" className="lux-btn lux-btn--sm" onClick={() => setUrgentOpen(true)} disabled={car.is_sold}>{t('car.urgent_set')}</button>}
+              {car.is_sold && (
+                <button type="button" className="lux-btn lux-btn--sm" onClick={() => { setMargin(String(car.sale_margin || '')); setMarginOpen(true); }}>
+                  <HandCoins size={16} aria-hidden="true" /> {t('car.margin_title')}
+                </button>
+              )}
             </div>
           )}
 
@@ -207,54 +239,12 @@ export default function CarDetail() {
       </div>
 
       <Modal
-        open={confirmSold}
-        onClose={() => setConfirmSold(false)}
-        title={t('car.mark_sold')}
-        footer={(
-          <>
-            <button type="button" className="lux-btn" onClick={() => setConfirmSold(false)}>{t('common.cancel')}</button>
-            <button type="button" className="lux-btn lux-btn-primary" onClick={markSold} disabled={pending}>{t('common.confirm')}</button>
-          </>
-        )}
-      >
-        <p>{t('car.mark_sold_confirm', { model: car.model })}</p>
-        <div className="kars-form kars-form--two">
-          <label className="kars-label" htmlFor="sold-price">{t('car.sale_price')}
-            <input id="sold-price" className="kars-input" inputMode="numeric" value={sale.sale_price} onChange={(e) => setSale({ ...sale, sale_price: e.target.value })} placeholder="9 500 000" />
-          </label>
-          <label className="kars-label" htmlFor="sold-margin">{t('car.sale_margin')}
-            <input id="sold-margin" className="kars-input" inputMode="numeric" value={sale.margin} onChange={(e) => setSale({ ...sale, margin: e.target.value })} placeholder="250 000" />
-          </label>
-        </div>
-        <p className="kars-muted kars-hint">
-          {t('car.sale_commission', { rate: Math.round(rate * 100), amount: Number.isFinite(marginNumber) ? formatMoney(Math.round(marginNumber * rate)) : '—' })}
-          {' — '}
-          {t('car.sale_bonus', { days: bonusPerSale })}
-        </p>
-      </Modal>
-
-      <Modal
-        open={Boolean(soldResult)}
-        onClose={() => setSoldResult(null)}
-        title={t('car.sold_title')}
-        footer={<button type="button" className="lux-btn lux-btn-primary" data-autofocus onClick={() => setSoldResult(null)}>{t('common.understood')}</button>}
-      >
-        {soldResult && (
-          <ul className="kars-result">
-            <li>{t('car.sold_bonus', { days: soldResult.bonus_days, count: soldResult.bonus_days })}</li>
-            <li>{t('car.sold_commission', { amount: soldResult.commission_amount ? formatMoney(soldResult.commission_amount) : t('car.sold_no_margin') })}</li>
-            <li>{t('car.sold_public')}</li>
-          </ul>
-        )}
-      </Modal>
-
-      <Modal
-        open={flashOpen}
-        onClose={() => setFlashOpen(false)}
+        open={confirmFlash}
+        onClose={() => setConfirmFlash(false)}
         title={t('car.flash_title')}
         footer={(
           <>
-            <button type="button" className="lux-btn" onClick={() => setFlashOpen(false)}>{t('common.cancel')}</button>
+            <button type="button" className="lux-btn" onClick={() => setConfirmFlash(false)}>{t('common.cancel')}</button>
             <button type="button" className="lux-btn lux-btn-primary" onClick={setFlash} disabled={pending}>{t('car.flash_confirm')}</button>
           </>
         )}
@@ -282,12 +272,34 @@ export default function CarDetail() {
             <button type="button" className="lux-btn lux-btn-primary" onClick={setUrgent} disabled={pending || !urgentUntil}>{t('common.confirm')}</button>
           </>
         )}
+        sheet
       >
         <p className="kars-muted">{t('car.urgent_explain', { model: car.model })}</p>
         <label className="kars-label" htmlFor="urgent-date">{t('car.urgent_date')}
           <input id="urgent-date" type="date" className="kars-input" value={urgentUntil} min={new Date().toISOString().slice(0, 10)} onChange={(e) => setUrgentUntil(e.target.value)} />
         </label>
       </Modal>
+
+      <Modal
+        open={marginOpen}
+        onClose={() => setMarginOpen(false)}
+        title={t('car.margin_title')}
+        footer={<button type="button" className="lux-btn lux-btn-primary" data-autofocus onClick={() => setMarginOpen(false)}>{t('common.close')}</button>}
+        sheet
+      >
+        <form className="kars-form" onSubmit={saveMargin}>
+          <label className="kars-label" htmlFor="sold-margin">{t('car.sale_margin')}
+            <input id="sold-margin" className="kars-input" inputMode="numeric" value={margin} onChange={(e) => setMargin(e.target.value)} placeholder="250 000" />
+          </label>
+          <p className="kars-muted kars-hint">{t('car.margin_hint')}</p>
+          {commissionPreview > 0 && <p className="kars-hint" role="status">{t('car.margin_commission_preview', { amount: formatMoney(commissionPreview) })}</p>}
+          <button type="submit" className="lux-btn lux-btn-primary" disabled={pending}>{t('common.save')}</button>
+        </form>
+      </Modal>
+
+      <ExchangeSheet card={{ ...car, id: car.id }} open={sheet === 'exchange'} onClose={() => setSheet(null)} onChanged={() => reload()} />
+      <ComparablesSheet card={car} open={sheet === 'compare'} onClose={() => setSheet(null)} />
+      <ReportSheet card={car} open={sheet === 'report'} onClose={() => { setSheet(null); reload(); }} />
     </div>
   );
 }

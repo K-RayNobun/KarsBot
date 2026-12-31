@@ -1,242 +1,298 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Activity, BellRing, Handshake, Settings2, Sunrise } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { BellPlus, Bookmark, Car, CheckCheck, Moon, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
-import { api, errorMessage } from '../lib/api';
-import { useApi, useRefreshListener } from '../lib/hooks';
-import { formatRelative, formatMoney } from '../lib/format';
-import { CarCard } from '../components/CarCard';
+import { api, errorMessage, mediaUrl, notifyRefresh } from '../lib/api';
+import { useAuth } from '../lib/auth.jsx';
+import { useAsync, useRefreshListener } from '../lib/hooks';
+import { useUndo } from '../components/Undo';
 import { EmptyState, ErrorState, Spinner } from '../components/Feedback';
 import Modal from '../components/Modal';
+import SwipeCard from '../components/hub/SwipeCard';
+import ViewSwitch from '../components/hub/ViewSwitch';
+import { ClosedDeals, ComparablesSheet, ExchangeSheet, ReportSheet } from '../components/hub/Sheets';
 
-const TABS = [['feed', 'hub.tab.feed'], ['morning', 'hub.tab.morning'], ['matches', 'hub.tab.matches']];
+const LIMIT = 10;
+const RECAP_AFTER = 2; // the recap card follows the third card of the stream
+const positionKey = (type, scope) => `kars:hub:${type}:${scope}`;
+const recapKey = () => `kars:recap:${new Date().toISOString().slice(0, 10)}`;
 
-const ICONS = {
-  NEW_AD: '🚗', NEW_DEMAND: '📝', AD_PUBLISHED: '📣', OPPORTUNITY_DETECTED: '💰', FLASH_DECLARED: '⚡',
-  URGENT_DECLARED: '🚚', CAR_SOLD: '✅', PROPOSAL_SENT: '🤝', INTEREST_RECEIVED: '💬', INTEREST_ACCEPTED: '🤝',
-  POST_CREATED: '📌', POST_CLOSED: '🗂', MEMBER_JOINED: '👤', WHATSAPP_LINKED: '🔗', ALERT_CREATED: '🔔',
-  ALERT_TRIGGERED: '🔔', BROADCAST_QUEUED: '📤', BROADCAST_DELIVERED: '✉️', HUB_PROMOTED: '📣',
-};
-
-/** One line of the live feed. Everything shown comes from the server: date, name, model. */
-function FeedItem({ item, fresh }) {
-  const { t, i18n } = useTranslation();
-  if (item.kind === 'AGGREGATE') {
-    return (
-      <li className={`kars-feed-item kars-feed-item--agg ${fresh ? 'kars-fresh' : ''}`}>
-        <span className="kars-feed-icon" aria-hidden="true">{ICONS[item.type]}</span>
-        <p>
-          {item.type === 'NEW_DEMAND' ? t('hub.agg.demands', { count: item.count }) : t('hub.agg.ads', { count: item.count })}
-          {item.sample && <span className="kars-muted"> — {item.sample}</span>}
-          {item.names.length > 0 && <span className="kars-muted"> — {item.names.join(', ')}</span>}
-        </p>
-        <time className="kars-feed-time" dateTime={item.created_at}>{formatRelative(item.created_at)}</time>
-      </li>
-    );
-  }
-  const model = item.car_model || item.model;
-  // The model is shown once, as the link to the fiche when the event carries a car.
-  const car = model ? (item.car_id ? <Link to={`/car/${item.car_id}`} className="kars-feed-link">{model}</Link> : <span> {model}</span>) : (item.car_id ? <Link to={`/car/${item.car_id}`} className="kars-feed-link">{t('hub.see')}</Link> : null);
-  const name = item.is_mine ? t('hub.you') : (item.actor_name || null);
-  const price = item.car_price_text || item.price_text;
+/** The "bilan du soir": the real figures of the day, as a card of the stream. */
+function RecapCard({ data, onSeen }) {
+  const { t } = useTranslation();
+  if (!data) return null;
+  const mine = data.mine || {};
+  const cells = [
+    [data.adsToday, 'recap.ads'], [data.demandsToday, 'recap.demands'], [data.salesWeek, 'recap.sales'], [data.members, 'recap.members'],
+  ];
   return (
-    <li className={`kars-feed-item ${fresh ? 'kars-fresh' : ''} ${item.is_mine ? 'kars-feed-item--mine' : ''}`}>
-      <span className="kars-feed-icon" aria-hidden="true">{ICONS[item.type] || '•'}</span>
-      <p>
-        <span className={`kars-feed-type kars-feed-type--${item.type.toLowerCase()}`}>{t(`hub.event.${item.type}`)}</span>
-        {name && <span className="kars-feed-name">{name}</span>}
-        {car}
-        {price && <span className="kars-muted"> — {price}</span>}
-        {item.type === 'OPPORTUNITY_DETECTED' && item.delta_pct != null && <span className="kars-tag kars-tag--opportunity">{t('badge.OPPORTUNITY', { pct: Math.abs(item.delta_pct) })}</span>}
-        {item.type === 'WHATSAPP_LINKED' && item.groups != null && <span className="kars-muted"> — {t('hub.groups_n', { count: item.groups })}</span>}
-        {item.type === 'BROADCAST_DELIVERED' && <span className="kars-muted"> — {t('hub.delivered', { delivered: item.delivered, total: item.total })}</span>}
-        {item.title && !model && <span className="kars-feed-model"> {item.title}</span>}
-      </p>
-      <time className="kars-feed-time" dateTime={item.created_at}>{formatRelative(item.created_at)}</time>
-    </li>
+    <section className="kars-card kars-recap" aria-label={t('recap.title')}>
+      <Moon size={26} aria-hidden="true" />
+      <h2>{t('recap.title')}</h2>
+      <p className="kars-muted">{t('recap.intro')}</p>
+      <div className="kars-recap-grid">
+        {cells.map(([value, key]) => (
+          <div key={key} className="kars-recap-cell"><strong>{Number.isFinite(value) ? value : '—'}</strong><span>{t(key)}</span></div>
+        ))}
+      </div>
+      {mine && Number.isFinite(mine.ads) && (
+        <p className="kars-card-note">{t('recap.mine', { ads: mine.ads, demands: mine.demands, sold: mine.sold })}</p>
+      )}
+      <button type="button" className="lux-btn lux-btn--sm" onClick={onSeen}><CheckCheck size={16} aria-hidden="true" /> {t('recap.seen')}</button>
+    </section>
   );
 }
 
+/** Enregistrer / Alerte: a favourite, or a surveillance on this model (brief §5.2). */
+function SaveSheet({ card, open, onClose, onSaved }) {
+  const { t } = useTranslation();
+  const { run, pending } = useAsync();
+  const save = async () => {
+    const on = !card.favorited;
+    const { ok, error } = await run(() => api.put(`/ads/${card.id}/favorite`, { on }).then((r) => r.data));
+    if (!ok) { toast.error(errorMessage(error)); return; }
+    toast.success(on ? t('hub.saved') : t('hub.unsaved'));
+    onSaved({ ...card, favorited: on });
+    onClose();
+  };
+  const alert = async () => {
+    const { ok, error } = await run(() => api.post('/wanted-cars', { model: card.model, max_price: card.price || undefined }).then((r) => r.data));
+    if (!ok) { toast.error(errorMessage(error)); return; }
+    toast.success(t('hub.alert_created', { model: card.model }));
+    notifyRefresh('alerts');
+    onClose();
+  };
+  return (
+    <Modal open={open} onClose={onClose} sheet title={card.model}>
+      <div className="kars-choice">
+        <button type="button" disabled={pending} onClick={save} data-autofocus><Bookmark size={20} aria-hidden="true" /><span>{card.favorited ? t('hub.unsave') : t('hub.save')}<br /><small>{t('hub.save_hint')}</small></span></button>
+        {card.type === 'VENTE' && (
+          <button type="button" disabled={pending} onClick={alert}><BellPlus size={20} aria-hidden="true" /><span>{t('hub.alert')}<br /><small>{t('hub.alert_hint')}</small></span></button>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * Hub En Direct (brief §4–6): the stream of the member's groups as
+ * full-screen cards, one per screen, scrolled vertically with a magnetic
+ * snap. Sold cars never enter the stream; the evening recap is a card of it.
+ */
 export default function Hub() {
   const { t } = useTranslation();
-  const [tab, setTab] = useState('feed');
-  const [scope, setScope] = useState('collective');
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const { offer } = useUndo();
+  const [sp, setSp] = useSearchParams();
+  const type = sp.get('type') === 'ACHAT' ? 'ACHAT' : 'VENTE';
+  const scope = sp.get('scope') === 'community' ? 'community' : 'mine';
+  const isVisitor = Boolean(user?.isVisitor);
+
   const [items, setItems] = useState([]);
-  const [freshIds, setFreshIds] = useState([]);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [visible, setVisible] = useState(true);
+  const [total, setTotal] = useState(0);
+  const [meta, setMeta] = useState({ recap_due: false });
+  const [status, setStatus] = useState('loading'); // loading | ready | empty | error
+  const [error, setError] = useState(null);
+  const [active, setActive] = useState(0);
+  const [sheet, setSheet] = useState(null); // { kind, card }
+  const [closedCount, setClosedCount] = useState(0);
+  const [isPublic, setIsPublic] = useState(false);
+  const [recap, setRecap] = useState(null);
+  const [recapShown, setRecapShown] = useState(() => sessionStorage.getItem(recapKey()) === '1');
+  const recapInStream = Boolean(recap) && !recapShown;
+  const scroller = useRef(null);
+  const restored = useRef(false);
 
-  const stats = useApi(() => api.get('/hub/stats', { silent: true }).then((r) => r.data), []);
-  const night = useApi(() => api.get('/hub/night', { silent: true }).then((r) => r.data), [tab]);
-  const matches = useApi(() => api.get('/hub/matches', { silent: true }).then((r) => r.data), [tab]);
-  const promo = useApi(() => api.get('/hub/promotions', { silent: true }).then((r) => r.data), []);
+  const patch = useCallback((kv) => {
+    const next = new URLSearchParams(sp);
+    Object.entries(kv).forEach(([k, v]) => { if (v == null || v === '' || v === 'mine' || v === 'VENTE') next.delete(k); else next.set(k, String(v)); });
+    setSp(next, { replace: true });
+  }, [sp, setSp]);
 
-  const keyOf = (i) => i.id || `agg-${i.created_at}`;
-  const load = useMemo(() => async (before = null) => {
-    const res = await api.get('/hub/feed', { params: { scope, limit: 30, before }, silent: true });
-    const incoming = res.data.items || [];
-    if (before) {
-      setItems((prev) => { const known = new Set(prev.map(keyOf)); return [...prev, ...incoming.filter((i) => !known.has(keyOf(i)))]; });
-    } else {
-      setItems(incoming);
-      setFreshIds(incoming.slice(0, 3).map(keyOf));
-      setTimeout(() => setFreshIds([]), 2400);
+  const fetchPage = useCallback(async (offset) => {
+    const res = await api.get('/hub/cards', { params: { type, scope, offset, limit: LIMIT }, silent: true });
+    return res.data;
+  }, [type, scope]);
+
+  const load = useCallback(async () => {
+    setStatus('loading');
+    setError(null);
+    try {
+      const data = await fetchPage(0);
+      setItems(data.items || []);
+      setTotal(data.total || 0);
+      setMeta({ recap_due: Boolean(data.recap_due) });
+      setStatus((data.items || []).length ? 'ready' : 'empty');
+    } catch (err) {
+      setError(err);
+      setStatus('error');
     }
-    return incoming;
-  }, [scope]);
+  }, [fetchPage]);
 
-  useEffect(() => { load().catch(() => setItems([])); }, [load]);
-  useRefreshListener(['hub'], () => { if (tab === 'feed') load().catch(() => {}); });
-
-  // Live: an event pushed by the socket lands at the top, flagged as fresh.
+  // A personal account cannot read the community stream: back to my groups.
   useEffect(() => {
-    const handler = (e) => {
-      const ev = e.detail;
-      if (!ev || tab !== 'feed') return;
-      if (scope === 'personal' && ev.scope !== 'personal') return;
-      if (scope === 'collective' && ev.scope !== 'collective') return;
-      setItems((prev) => [ev, ...prev.filter((i) => i.id !== ev.id)]);
-      setFreshIds([ev.id]);
-      stats.reload();
-      setTimeout(() => setFreshIds([]), 2400);
-    };
-    window.addEventListener('kars:activity', handler);
-    return () => window.removeEventListener('kars:activity', handler);
-  }, [scope, tab, stats]);
+    api.get('/profile', { silent: true }).then((r) => setIsPublic(r.data?.settings?.mode === 'PUBLIC')).catch(() => {});
+    api.get('/hub/closed', { silent: true }).then((r) => setClosedCount((r.data || []).length)).catch(() => {});
+  }, []);
+  // A realtime push reloads the stream only while the member is at its top: a swipe in progress is never interrupted.
+  useRefreshListener(['ads', 'hub'], () => { if (status === 'ready' && active === 0) load().catch(() => {}); });
+
+  // First page, then the saved position.
+  useEffect(() => {
+    restored.current = false;
+    load();
+  }, [load]);
+
+  // Position of the stream -> index of its card (the recap card is not a car).
+  const positionOfItem = [];
+  items.forEach((card, i) => {
+    positionOfItem[i] = i + (recapInStream && i > RECAP_AFTER ? 1 : 0);
+  });
+  const activeItem = positionOfItem.findIndex((p) => p === active);
+
+  // Preload the image of the next card only; more cards when the end of the page comes (brief §12).
+  useEffect(() => {
+    if (status !== 'ready' || activeItem < 0) return;
+    const next = items[activeItem + 1];
+    if (next?.image) { const url = mediaUrl(next.image); if (url) { const img = new Image(); img.src = url; } }
+    if (items.length < total && activeItem >= items.length - 3) {
+      fetchPage(items.length).then((data) => setItems((prev) => [...prev, ...(data.items || []).filter((c) => !prev.some((p) => p.id === c.id))])).catch(() => {});
+    }
+  }, [activeItem, items, total, status, fetchPage]);
+
+  // The evening recap, once a day, when the server says the evening has come.
+  useEffect(() => {
+    if (!meta.recap_due || recapShown || recap || type !== 'VENTE' || scope !== 'mine') return;
+    api.get('/hub/recap', { silent: true }).then((r) => setRecap(r.data)).catch(() => {});
+  }, [meta.recap_due, recapShown, recap, type, scope]);
 
   useEffect(() => {
-    api.get('/hub/settings', { silent: true }).then((r) => setVisible(Boolean(r.data?.activity_visible))).catch(() => {});
-    const id = setInterval(() => { stats.reload(); if (tab === 'feed') load().catch(() => {}); }, 45000);
-    return () => clearInterval(id);
-  }, [load, tab]);
+    if (status !== 'ready' || restored.current || !scroller.current) return;
+    const saved = Number(sessionStorage.getItem(positionKey(type, scope)) || 0);
+    if (saved > 0) {
+      const section = scroller.current.querySelector(`[data-position="${saved}"]`);
+      if (section) scroller.current.scrollTop = section.offsetTop;
+    }
+    restored.current = true;
+  }, [status, type, scope]);
 
-  const toggleVisibility = async () => {
-    const next = !visible;
-    setVisible(next);
-    try { await api.put('/hub/settings', { activity_visible: next }); toast.success(next ? t('hub.visible_on') : t('hub.visible_off')); } catch (err) { toast.error(errorMessage(err)); }
+  // The card in the middle of the screen is the active one.
+  useEffect(() => {
+    const root = scroller.current;
+    if (!root || status !== 'ready') return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+          const position = Number(entry.target.dataset.position);
+          setActive(position);
+          sessionStorage.setItem(positionKey(type, scope), String(position));
+        }
+      });
+    }, { root, threshold: [0.6] });
+    root.querySelectorAll('[data-position]').forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [status, items, recap, type, scope]);
+
+  const updateCard = (id, patchFn) => setItems((prev) => prev.map((c) => (c.id === id ? patchFn(c) : c)));
+
+  const shareOwn = async (card) => {
+    try {
+      const { data } = await api.get('/my/cars', { silent: true });
+      const groups = (data.groups || []).filter((g) => g.selected).map((g) => g.id);
+      if (!groups.length) { navigate(`/publier?car=${card.id}`); return; }
+      const res = await api.post('/broadcast/compose', { car_id: card.id, group_ids: groups, commission: card.commission || undefined });
+      notifyRefresh('hub');
+      offer(t('hub.shared_undo', { count: res.data.targets }), async () => {
+        await api.post('/broadcast/undo', { ids: res.data.outbound_ids || [] }).catch(() => {});
+      });
+    } catch (err) {
+      if (err.response?.status === 409 && /WhatsApp/.test(err.response?.data?.error || '')) navigate('/onboarding/sync');
+      else toast.error(errorMessage(err));
+    }
   };
 
-  const counters = [
-    [stats.data?.adsToday, 'hub.stat.ads'], [stats.data?.demandsToday, 'hub.stat.demands'],
-    [stats.data?.salesWeek, 'hub.stat.sales'], [stats.data?.activeMembers, 'hub.stat.members'],
-  ];
-  const live = (stats.data?.recent || 0) > 0;
+  const onAction = (kind, card) => {
+    if (kind === 'save') { setSheet({ kind: 'save', card }); return; }
+    if (kind === 'share') {
+      if (card.is_direct && card.author?.mine) shareOwn(card);
+      else navigate(`/publier?car=${card.id}&direct=1`);
+      return;
+    }
+    setSheet({ kind, card });
+  };
 
+  const cards = [];
+  items.forEach((card, i) => {
+    cards.push({ key: `c-${card.id}`, node: <SwipeCard card={card} index={i} active={i === active} canWrite={!isVisitor} onAction={onAction} onUpdated={() => load().catch(() => {})} /> });
+    if (i === RECAP_AFTER && recapInStream) cards.push({ key: 'recap', node: <RecapCard data={recap} onSeen={() => { sessionStorage.setItem(recapKey(), '1'); setRecapShown(true); setRecap(null); }} /> });
+  });
+
+  const sheetCard = sheet?.card;
   return (
-    <div className="lux-container kars-page">
-      <header className="kars-page-head">
-        <div>
-          <h1 className="serif kars-title kars-title--page"><Activity size={22} aria-hidden="true" /> {t('hub.title')}</h1>
-          <p className="kars-muted">{t('hub.subtitle')}</p>
+    <div className="kars-hub">
+      <div className="kars-hub-top">
+        <ViewSwitch view="swipe" type={type} scope={scope} />
+        <div className="kars-seg" role="group" aria-label={t('hub.type_label')}>
+          <button type="button" aria-pressed={type === 'VENTE'} onClick={() => patch({ type: 'VENTE' })}>{t('hub.type.VENTE')}</button>
+          <button type="button" aria-pressed={type === 'ACHAT'} onClick={() => patch({ type: 'ACHAT' })}>{t('hub.type.ACHAT')}</button>
         </div>
-        <div className="kars-row">
-          <span className={`kars-pill ${live ? 'kars-pill--ok' : 'kars-pill--muted'}`} role="status">
-            <span className="kars-dot" aria-hidden="true" /> {live ? t('hub.live', { count: stats.data.recent }) : t('hub.quiet')}
-          </span>
-          <button type="button" className="lux-btn lux-btn--sm" onClick={() => setSettingsOpen(true)}><Settings2 size={16} aria-hidden="true" /> {t('hub.settings')}</button>
-        </div>
-      </header>
-
-      <div className="kars-counters" aria-live="polite">
-        {counters.map(([value, key]) => (
-          <div key={key} className="kars-counter">
-            <strong>{stats.data ? value : '…'}</strong>
-            <span>{t(key)}</span>
+        {(isPublic && !isVisitor || closedCount > 0) && <span className="kars-hub-top-break" aria-hidden="true" />}
+        {isPublic && !isVisitor && (
+          <div className="kars-seg" role="group" aria-label={t('hub.scope_label2')}>
+            <button type="button" aria-pressed={scope === 'mine'} onClick={() => patch({ scope: 'mine' })}>{t('hub.source.mine')}</button>
+            <button type="button" aria-pressed={scope === 'community'} onClick={() => patch({ scope: 'community' })}>{t('hub.source.community')}</button>
           </div>
+        )}
+        <span className="kars-hub-top-spacer" />
+        {closedCount > 0 && (
+          <button type="button" className="kars-hub-chip kars-hub-chip--ok" onClick={() => setSheet({ kind: 'closed', card: null })}>
+            {t('hub.closed', { count: closedCount })}
+          </button>
+        )}
+      </div>
+
+      <div className="kars-swipe" ref={scroller} aria-busy={status === 'loading'}>
+        {status === 'loading' && <div className="kars-hub-state"><Spinner label={t('common.loading')} /></div>}
+        {status === 'error' && (
+          <div className="kars-hub-state">
+            <ErrorState message={errorMessage(error, t('common.error_generic'))} onRetry={() => load().catch(() => {})} />
+          </div>
+        )}
+        {status === 'empty' && (
+          <div className="kars-hub-state">
+            <EmptyState
+              icon={<Car size={36} />}
+              title={scope === 'community' ? t('hub.empty_community_title') : type === 'ACHAT' ? t('hub.empty_demands_title') : t('hub.empty_ads_title')}
+              description={type === 'ACHAT' && scope === 'mine' ? t('hub.empty_demands') : scope === 'community' ? t('hub.empty_community') : t('hub.empty_ads')}
+              action={!isVisitor && (
+                <Link to="/publier" className="lux-btn lux-btn-primary"><Plus size={18} aria-hidden="true" /> {t('nav.publish')}</Link>
+              )}
+            />
+          </div>
+        )}
+        {status === 'ready' && cards.map((entry, position) => (
+          <div key={entry.key} data-position={position} style={{ height: '100%', scrollSnapAlign: 'start', scrollSnapStop: 'always' }}>{entry.node}</div>
         ))}
       </div>
 
-      <div className="kars-tabs" role="tablist">
-        {TABS.map(([key, label]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} className={`kars-tab ${tab === key ? 'active' : ''}`} onClick={() => setTab(key)}>{t(label)}</button>
-        ))}
-      </div>
-
-      {tab === 'feed' && (
-        <section aria-labelledby="hub-feed-title">
-          <div className="kars-row kars-row--between">
-            <h2 id="hub-feed-title" className="chars-title">{t('hub.feed_title')}</h2>
-            <div className="kars-chips kars-chips--filters" role="group" aria-label={t('hub.scope_label')}>
-              <button type="button" className={`kars-chip-btn ${scope === 'collective' ? 'active' : ''}`} aria-pressed={scope === 'collective'} onClick={() => setScope('collective')}>{t('hub.scope.all')}</button>
-              <button type="button" className={`kars-chip-btn ${scope === 'personal' ? 'active' : ''}`} aria-pressed={scope === 'personal'} onClick={() => setScope('personal')}>{t('hub.scope.mine')}</button>
-            </div>
-          </div>
-          <ul className="kars-feed" aria-live="polite">
-            {items.map((item) => <FeedItem key={keyOf(item)} item={item} fresh={freshIds.includes(keyOf(item))} />)}
-          </ul>
-          {items.length === 0 && <EmptyState icon={<Activity size={32} />} title={t('hub.empty_title')} description={t('hub.empty')} />}
-          {items.length >= 30 && (
-            <button type="button" className="lux-btn lux-btn--sm" onClick={() => load(items[items.length - 1].before_id || items[items.length - 1].id).catch(() => {})}>
-              {t('hub.more')}
-            </button>
-          )}
-        </section>
-      )}
-
-      {tab === 'morning' && (night.error ? <ErrorState message={night.error.message} onRetry={night.reload} /> : night.loading && !night.data ? <Spinner full /> : (
-        <section aria-label={t('hub.tab.morning')}>
-          <p className="kars-muted"><Sunrise size={16} aria-hidden="true" /> {t('hub.night_intro', { hours: night.data.hours, sales: night.data.counts.sales, demands: night.data.counts.demands })}</p>
-          {[['opportunities', '💰', 'hub.night.opportunities'], ['flash', '⚡', 'hub.night.flash'], ['urgent', '🚚', 'hub.night.urgent'], ['demands', '📝', 'hub.night.demands']].map(([key, icon, label]) => (
-            night.data[key].length > 0 && (
-              <div key={key} className="kars-detail-section">
-                <h2 className="chars-title"><span aria-hidden="true">{icon}</span> {t(label)} <span className="kars-muted">({night.data[key].length})</span></h2>
-                <div className="lux-grid lux-grid--compact">{night.data[key].map((c) => <CarCard key={c.id} car={c} />)}</div>
-              </div>
-            )
-          ))}
-          {!['opportunities', 'flash', 'urgent', 'demands'].some((k) => night.data[k].length) && (
-            <EmptyState icon={<Sunrise size={32} />} title={t('hub.night_empty')} description={t('hub.night_empty_hint')} action={<Link to="/" className="lux-btn lux-btn-primary">{t('registry.title')}</Link>} />
-          )}
-        </section>
-      ))}
-
-      {tab === 'matches' && (matches.error ? <ErrorState message={matches.error.message} onRetry={matches.reload} /> : matches.loading && !matches.data ? <Spinner full /> : (
-        <section aria-label={t('hub.tab.matches')}>
-          <p className="kars-muted"><Handshake size={16} aria-hidden="true" /> {t('hub.matches_intro', { count: matches.data.count })}</p>
-          <ul className="kars-matches">
-            {matches.data.matches.map((m, i) => (
-              <li key={`${m.kind}-${m.car.id}-${i}`} className="kars-match">
-                <div>
-                  <span className="kars-tag">{t(m.kind === 'DEMAND_FOR_MY_STOCK' ? 'hub.match.demand' : 'hub.match.wanted')}</span>
-                  <Link to={`/car/${m.car.id}`} className="kars-match-model">{m.car.model} {m.car.year || ''}</Link>
-                  <span className="kars-muted"> — {m.car.price_text}</span>
-                </div>
-                <div className="kars-match-other">
-                  {m.kind === 'DEMAND_FOR_MY_STOCK'
-                    ? <span>{t('hub.match.for_demand', { model: m.demand.model, price: m.demand.price_text })}</span>
-                    : <span>{t('hub.match.for_wanted', { model: m.wanted.model })}</span>}
-                  <Link to={m.car.is_mine || m.car.sender_jid === 'MANUAL_ENTRY' ? `/publier?car=${m.car.id}` : `/car/${m.car.id}`} className="lux-btn lux-btn--sm">
-                    <BellRing size={14} aria-hidden="true" /> {t('hub.match.answer')}
-                  </Link>
-                </div>
-              </li>
-            ))}
-          </ul>
-          {matches.data.matches.length === 0 && <EmptyState icon={<Handshake size={32} />} title={t('hub.matches_empty')} description={t('hub.matches_empty_hint')} action={<Link to="/myspace" className="lux-btn lux-btn-primary">{t('nav.myspace')}</Link>} />}
-        </section>
-      ))}
-
-      {promo.data && promo.data.cars.length > 0 && (
-        <section className="kars-promo" aria-label={t('hub.promo_title')}>
-          <h2 className="chars-title">{t('hub.promo_title')}</h2>
-          <p>{t('hub.promo_intro', { count: promo.data.total, quota: promo.data.quota == null ? '∞' : promo.data.quota })}</p>
-          <ul className="kars-promo-list">
-            {promo.data.cars.map((c) => (
-              <li key={c.id}><Link to={`/car/${c.id}`}>{c.model}</Link> — {t('hub.promo_shown', { count: c.shown })}</li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <Modal open={settingsOpen} onClose={() => setSettingsOpen(false)} title={t('hub.settings')} footer={<button type="button" className="lux-btn lux-btn-primary" data-autofocus onClick={() => setSettingsOpen(false)}>{t('common.close')}</button>}>
-        <p>{t('hub.settings_intro')}</p>
-        <label className="kars-switch">
-          <input type="checkbox" checked={visible} onChange={toggleVisibility} />
-          <span>{t('hub.visible_label')}</span>
-        </label>
-        <p className="kars-muted kars-hint">{t('hub.settings_hint')}</p>
+      <Modal
+        open={sp.get('support') === '1'}
+        onClose={() => { const next = new URLSearchParams(sp); next.delete('support'); setSp(next, { replace: true }); }}
+        title={t('sync.support_title')}
+        footer={<button type="button" className="lux-btn lux-btn-primary" data-autofocus onClick={() => { const next = new URLSearchParams(sp); next.delete('support'); setSp(next, { replace: true }); }}>{t('common.understood')}</button>}
+      >
+        <p>{t('sync.support_body')}</p>
+        <p className="kars-muted">{t('sync.support_next')}</p>
       </Modal>
+      <ExchangeSheet card={sheetCard} open={sheet?.kind === 'exchange'} onClose={() => setSheet(null)} onChanged={() => load().catch(() => {})} />
+      <ComparablesSheet card={sheetCard} open={sheet?.kind === 'compare'} onClose={() => setSheet(null)} />
+      <ReportSheet card={sheetCard} open={sheet?.kind === 'report'} onClose={() => setSheet(null)} />
+      <ClosedDeals open={sheet?.kind === 'closed'} onClose={() => setSheet(null)} />
+      {sheet?.kind === 'save' && (
+        <SaveSheet card={sheetCard} open onClose={() => setSheet(null)} onSaved={(next) => updateCard(next.id, () => next)} />
+      )}
     </div>
   );
 }

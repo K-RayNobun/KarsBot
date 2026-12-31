@@ -7,6 +7,7 @@ import { useApi, useDebounce, useRefreshListener } from '../lib/hooks';
 import { CardGridSkeleton, CarTable, CarCard } from '../components/CarCard';
 import { EmptyState, ErrorState } from '../components/Feedback';
 import { NumberInput, SelectInput } from '../components/FormFields';
+import ViewSwitch from '../components/hub/ViewSwitch';
 
 const PAGE_SIZE = 24;
 const ADVANCED_KEYS = ['city', 'brand', 'minPrice', 'maxPrice', 'minYear', 'maxYear', 'badge'];
@@ -92,6 +93,7 @@ export default function Registry() {
           <p className="kars-muted">{t('registry.subtitle')}</p>
         </div>
         <div className="kars-row">
+          <ViewSwitch view="list" type={sp.get('type') === 'ACHAT' ? 'ACHAT' : 'VENTE'} />
           <button type="button" className="kars-icon-btn" onClick={() => setView('grid')} aria-label={t('registry.view_grid')} aria-pressed={view === 'grid'} disabled={view === 'grid'}>
             <LayoutGrid size={20} aria-hidden="true" />
           </button>

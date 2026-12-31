@@ -7,7 +7,8 @@ import { useTranslation } from 'react-i18next';
  * Accessible dialog: role="dialog" aria-modal, initial focus, Escape closes,
  * focus returns to the trigger element, Tab is trapped inside.
  */
-export default function Modal({ open, onClose, title, children, footer, wide }) {
+/** `sheet`: the same dialog, docked at the bottom of a phone (a drawer under the thumb). */
+export default function Modal({ open, onClose, title, children, footer, wide, sheet = false }) {
   const panelRef = useRef(null);
   const closeRef = useRef(null);
   const triggerRef = useRef(null);
@@ -66,7 +67,7 @@ export default function Modal({ open, onClose, title, children, footer, wide }) 
     >
       <div
         ref={panelRef}
-        className={`kars-modal ${wide ? 'kars-modal--wide' : ''}`}
+        className={`kars-modal ${wide ? 'kars-modal--wide' : ''} ${sheet ? 'kars-modal--sheet' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

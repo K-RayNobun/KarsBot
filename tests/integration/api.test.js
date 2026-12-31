@@ -1215,6 +1215,19 @@ test('quick switches on my fiche and the undo of a declared sale', async () => {
     const late = await api('POST', `/ads/${car.data.id}/unsold`, token);
     assert.equal(late.status, 409);
     assert.equal(late.data.code, 'UNDO_EXPIRED', 'the undo only lives a minute');
+    // The margin of a declared sale, stated after the fact (the sale above was declared without one).
+    assert.equal((await api('GET', `/ads/${car.data.id}`, token)).data.is_sold, true);
+    const margin = await api('PUT', `/ads/${car.data.id}/sale-margin`, token, { margin: 200000 });
+    assert.equal(margin.status, 200);
+    assert.equal(margin.data.margin, 200000);
+    assert.equal(margin.data.commission_amount, 30000, '15 % of the declared margin');
+    const cleared = await api('PUT', `/ads/${car.data.id}/sale-margin`, token, { margin: '' });
+    assert.equal(cleared.data.margin, null, 'an empty margin removes it');
+    assert.equal((await api('PUT', `/ads/${car.data.id}/sale-margin`, token, { margin: -5 })).status, 400);
+    assert.equal((await api('PUT', `/ads/${car.data.id}/sale-margin`, globalThis.__bob, { margin: 1000 })).status, 404, 'only the owner');
+    const prospects = await api('GET', '/prospects', token);
+    assert.equal(prospects.status, 200);
+    assert.ok(Array.isArray(prospects.data.items), 'the prospects are a list');
 });
 
 test('notifications, support alerts, trial reminder and opaque delays', async () => {

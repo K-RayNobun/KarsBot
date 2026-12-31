@@ -5,8 +5,8 @@
 .luxury-theme {
   min-height: 100vh;
   background:
-    radial-gradient(1200px 600px at 80% -10%, rgba(201, 164, 92, 0.14), transparent 60%),
-    radial-gradient(900px 500px at -10% 100%, rgba(123, 30, 43, 0.22), transparent 60%),
+    radial-gradient(1100px 600px at 85% -10%, rgba(47, 207, 114, 0.08), transparent 60%),
+    radial-gradient(900px 500px at -10% 100%, rgba(47, 207, 114, 0.05), transparent 60%),
     var(--lux-bg);
   color: var(--lux-text);
 }
@@ -76,7 +76,7 @@
   background: linear-gradient(135deg, var(--lux-accent), #a9843c);
   border-color: transparent;
   color: var(--lux-accent-ink);
-  box-shadow: 0 8px 22px rgba(201, 164, 92, 0.25);
+  box-shadow: none;
 }
 .lux-btn-primary:hover:not(:disabled) { color: var(--lux-accent-ink); filter: brightness(1.06); border-color: transparent; }
 .lux-btn--sm { padding: 0.45rem 0.9rem; font-size: 0.85rem; border-radius: 10px; }
@@ -187,7 +187,7 @@
   outline: none;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
-.search-input:focus { border-color: var(--lux-accent); box-shadow: 0 0 0 4px rgba(201, 164, 92, 0.15); }
+.search-input:focus { border-color: var(--lux-accent); box-shadow: 0 0 0 4px rgba(47, 207, 114, 0.18); }
 .search-input::-webkit-search-cancel-button { filter: invert(0.6); }
 .advanced-btn {
   position: absolute;

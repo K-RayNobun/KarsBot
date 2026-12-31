@@ -88,3 +88,22 @@ export function quoteDelta(car) {
   return Math.round(((Number(car.price) - Number(car.quote.median)) / Number(car.quote.median)) * 100);
 }
 export const tierKey = (tier) => `tier.${String(tier || '').toUpperCase()}`;
+/** Origin of a listing as stated (brief §6.2): local second-hand or imported from Europe; unknown otherwise. */
+export function originLabel(origin) {
+  if (origin === 'LOCAL') return i18n.t('origin.LOCAL');
+  if (origin === 'IMPORT') return i18n.t('origin.IMPORT');
+  return '—';
+}
+/** "10,2 M" for a quote range (a price keeps its full "10 200 000 FCFA"). */
+export function compactMoney(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n === 0) return '—';
+  if (n >= 1000000) return `${(n / 1000000).toFixed(1).replace('.', ',')} M`;
+  return `${Math.round(n / 1000)} k`;
+}
+/** Initials for an avatar: the first letters of the two first words. */
+export function initials(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'K';
+  return parts.slice(0, 2).map((p) => p[0]).join('').toUpperCase();
+}

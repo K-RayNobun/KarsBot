@@ -1,5 +1,7 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
+// The UI/UX brief screens: keys kept in their own catalogue, same parity rule.
+import extra from './i18n.extra.js';
 
 const fr = {
   'app.title': 'Kars — Intel véhicules',
@@ -545,18 +547,9 @@ const fr = {
   'publish.cancel': "Annuler cet envoi",
   'participants_n': "{{count}} participants",
   'sub.title': "Mon abonnement",
-  'sub.trial_label': "Jours d’essai restants",
-  'sub.days_left': "{{days}} j d’essai",
-  'sub.trial_over': "Essai terminé",
-  'sub.trial_explain': "{{base}} jours offerts, {{granted}} au total (maximum {{max}}).",
-  'sub.bonus_next_one': "Une vente déclarée = +{{days}} jours. Il vous reste {{sales}} bonus possible.",
-  'sub.bonus_next_other': "Une vente déclarée = +{{days}} jours. Il vous reste {{sales}} bonus possibles.",
-  'sub.after_trial': "Après l’essai : {{cars}} voitures publiées gratuitement, et les demandes avec 6 h de délai.",
+  'sub.after_trial': "Période gratuite terminée : {{cars}} voitures publiées à la fois, toutes les fonctions restent accessibles.",
   'sub.sales': "Ventes déclarées",
   'sub.commission': "Commission ({{}})",
-  'sub.delay': "Demandes d’achat",
-  'sub.delay_n': "avec {{hours}} h de délai",
-  'sub.delay_live': "en temps réel",
   'sub.hub_cars': "Voitures promues par le hub",
   'sub.see_sales': "Voir mes ventes",
   'sales.title': "Mes ventes",
@@ -1118,18 +1111,9 @@ const en = {
   'publish.cancel': "Cancel this send",
   'participants_n': "{{count}} members",
   'sub.title': "My subscription",
-  'sub.trial_label': "Trial days left",
-  'sub.days_left': "{{days}} d free",
-  'sub.trial_over': "Trial over",
-  'sub.trial_explain': "{{base}} days offered, {{granted}} in total (max {{max}}).",
-  'sub.bonus_next_one': "A declared sale = +{{days}} days. {{sales}} bonus still available.",
-  'sub.bonus_next_other': "A declared sale = +{{days}} days. {{sales}} bonuses still available.",
-  'sub.after_trial': "After the trial: {{cars}} free cars, and demands with a 6 h delay.",
+  'sub.after_trial': "Free period over: {{cars}} cars published at a time, every function stays available.",
   'sub.sales': "Declared sales",
   'sub.commission': "Commission",
-  'sub.delay': "Buyer demands",
-  'sub.delay_n': "with a {{hours}} h delay",
-  'sub.delay_live': "in real time",
   'sub.hub_cars': "Cars promoted by the hub",
   'sub.see_sales': "See my sales",
   'sales.title': "My sales",
@@ -1147,7 +1131,7 @@ const en = {
   'badge.UNDER': 'Under the quote',
 };
 
-const resources = { fr: { translation: fr }, en: { translation: en } };
+const resources = { fr: { translation: { ...fr, ...extra.fr } }, en: { translation: { ...en, ...extra.en } } };
 
 export const SUPPORTED_LANGS = ['fr', 'en'];
 export const DEFAULT_LANG = 'fr';

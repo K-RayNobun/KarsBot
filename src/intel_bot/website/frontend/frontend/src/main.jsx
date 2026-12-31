@@ -5,6 +5,7 @@ import App from './App.jsx';
 import './index.css';
 import './luxury.css';
 import './kars.css';
+import './hub.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

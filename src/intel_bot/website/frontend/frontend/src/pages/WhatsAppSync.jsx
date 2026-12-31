@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, CheckCircle2, Loader2, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
-import { api, errorMessage } from '../lib/api';
+import { api } from '../lib/api';
 import { useAsync } from '../lib/hooks';
 import { statusLabel } from '../lib/format';
 import { Spinner } from '../components/Feedback';
@@ -26,12 +26,35 @@ export default function WhatsAppSync() {
   const [status, setStatus] = useState(null); // last /whatsapp/status payload
   const [linking, setLinking] = useState(false); // polling in progress
   const [pollTick, setPollTick] = useState(0);
-  const [problem, setProblem] = useState(null); // { code, message }
+  const [problem, setProblem] = useState(null); // { code, attempt }
+  const failures = useRef(0); // pairing failures in a row (brief §11: three, then the support)
+  const linkStarted = useRef(0); // when the current pairing attempt began
+  const PAIRING_MAX_MS = 150000;
   const { run, pending } = useAsync();
   const autoNav = useRef(null);
   const lastAction = useRef('code');
 
   const stopPolling = useCallback(() => setLinking(false), []);
+
+  /**
+   * A pairing failure (brief §11): no technical text, ever. The first one
+   * says to check the connection, the second only offers to retry, the
+   * third leaves the screen at once and alerts the support with the context.
+   */
+  const registerFailure = (detail = {}) => {
+    failures.current += 1;
+    const attempt = failures.current;
+    if (attempt >= 3) {
+      setLinking(false);
+      setProblem(null);
+      api.post('/support/alerts', { kind: 'PAIRING', context: { attempt, code: detail.code || '', message: detail.status ? String(detail.status) : '' } }, { silent: true })
+        .catch(() => {})
+        .finally(() => navigate('/hub?support=1'));
+      return;
+    }
+    setLinking(false);
+    setProblem({ code: detail.status, attempt });
+  };
 
   // Initial state: already linked, or a link in progress that we resume.
   useEffect(() => {
@@ -64,7 +87,13 @@ export default function WhatsAppSync() {
         if (!active) return;
         const s = res.data || {};
         setStatus(s);
+        // A code lives two minutes: past that, the attempt failed.
+        if (linkStarted.current && Date.now() - linkStarted.current > PAIRING_MAX_MS && !(s.status === 'CONNECTED' || s.connected)) {
+          registerFailure({ code: 'TIMEOUT' });
+          return;
+        }
         if (s.status === 'CONNECTED' || s.connected) {
+          failures.current = 0;
           setLinking(false);
           toast.success(t('sync.connected_toast'));
           autoNav.current = setTimeout(() => navigate('/onboarding/groups'), 1500);
@@ -74,11 +103,14 @@ export default function WhatsAppSync() {
       } catch (err) {
         if (!active) return;
         const code = err.response?.status;
+        if (code !== 502 && !err.response) { registerFailure({ code: 'NETWORK' }); return; }
         if (code === 502) {
-          setLinking(false);
-          setProblem({ code, message: errorMessage(err, t('sync.adapter_down')) });
+          setProblem(null);
+          registerFailure({ status: 502, code: err.response?.data?.code });
           return;
         }
+        // No answer at all: the phone lost its network.
+        if (!err.response) { registerFailure({ code: 'NETWORK' }); return; }
       }
       timer = setTimeout(poll, POLL_MS);
     };
@@ -99,14 +131,15 @@ export default function WhatsAppSync() {
     const { ok, data, error } = await run(() => api.post('/whatsapp/link', { phone: phone.trim() }, { silent: true }));
     if (ok) {
       setSession({ sessionJid: data.sessionJid, pairingCode: data.pairingCode });
+      linkStarted.current = Date.now();
       setStatus({ status: data.status, pairingCode: data.pairingCode, qr: null });
       setMode('code');
       setLinking(true);
       setPollTick((x) => x + 1);
       return;
     }
-    const code = error?.response?.status;
-    setProblem({ code, message: errorMessage(error, t('sync.link_failed')) });
+    if (error?.response?.status === 409) { setProblem({ code: 409, attempt: 1 }); return; }
+    registerFailure({ status: error?.response?.status, code: error?.response?.data?.code });
   };
 
   const requestQr = async () => {
@@ -115,15 +148,18 @@ export default function WhatsAppSync() {
     const { ok, error } = await run(() => api.post('/whatsapp/link/qr', { phone: phone.trim() }, { silent: true }));
     if (ok) {
       setMode('qr');
+      linkStarted.current = Date.now();
       setStatus({ status: 'WAITING_FOR_SCAN', qr: null });
       setLinking(true);
       setPollTick((x) => x + 1);
       return;
     }
-    setProblem({ code: error?.response?.status, message: errorMessage(error, t('sync.link_failed')) });
+    if (error?.response?.status === 409) { setProblem({ code: 409, attempt: 1 }); return; }
+    registerFailure({ status: error?.response?.status, code: error?.response?.data?.code });
   };
 
   const retry = () => {
+    linkStarted.current = Date.now();
     setProblem(null);
     if (session?.sessionJid) {
       setPollTick((x) => x + 1);
@@ -161,13 +197,11 @@ export default function WhatsAppSync() {
         ) : problem ? (
           <div className="kars-state kars-state--ko" role="alert">
             <AlertTriangle size={40} aria-hidden="true" />
-            <p>
-              {problem.code === 409 ? t('sync.already_linked') : problem.message}
-            </p>
+            <p>{problem.code === 409 ? t('sync.already_linked') : problem.attempt === 1 ? t('sync.fail_network') : t('sync.fail_retry')}</p>
             <div className="kars-row">
-              {problem.code === 502 && (
-                <button type="button" className="lux-btn" onClick={retry}>
-                  <RefreshCw size={16} aria-hidden="true" /> {t('common.retry')}
+              {problem.code !== 409 && (
+                <button type="button" className="lux-btn lux-btn-primary" onClick={retry} data-autofocus>
+                  <RefreshCw size={16} aria-hidden="true" /> {t('sync.retry_one')}
                 </button>
               )}
               <button type="button" className="lux-btn lux-btn-primary" onClick={() => { setProblem(null); setLinking(false); }}>
@@ -236,7 +270,7 @@ export default function WhatsAppSync() {
           </>
         )}
 
-        <Link to="/" className="kars-back">{t('sync.skip')}</Link>
+        <Link to="/hub" className="kars-back">{t('sync.skip')}</Link>
       </div>
     </div>
   );

@@ -36,7 +36,7 @@ export default function OnboardingGroups() {
     const { ok } = await run(() => api.put('/whatsapp/groups', { groupIds: selected }));
     if (ok) {
       toast.success(t('groups.saved'));
-      navigate('/');
+      navigate('/hub');
     }
   };
 
@@ -73,7 +73,7 @@ export default function OnboardingGroups() {
         />
 
         <div className="kars-row kars-row--end">
-          <button type="button" className="lux-btn" onClick={() => navigate('/')}>{t('groups.skip')}</button>
+          <button type="button" className="lux-btn" onClick={() => navigate('/hub')}>{t('groups.skip')}</button>
           <button type="button" className="lux-btn lux-btn-primary" onClick={save} disabled={pending || selected === null}>
             {pending ? t('common.saving') : t('groups.finish', { count: (selected || []).length })}
           </button>

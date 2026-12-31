@@ -133,7 +133,7 @@
   outline: none;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
-.kars-input:focus { border-color: var(--lux-accent); box-shadow: 0 0 0 4px rgba(201, 164, 92, 0.15); }
+.kars-input:focus { border-color: var(--lux-accent); box-shadow: 0 0 0 4px rgba(47, 207, 114, 0.18); }
 .kars-input.is-invalid { border-color: var(--lux-danger); }
 .kars-input::placeholder { color: var(--lux-muted); opacity: 0.8; }
 .kars-select { appearance: auto; }
@@ -159,7 +159,7 @@
 }
 .kars-check-input:focus-visible + .kars-check-label { outline: 2px solid var(--lux-accent); outline-offset: 2px; }
 .kars-check-input:disabled + .kars-check-label { opacity: 0.5; cursor: not-allowed; }
-.kars-check-input:checked + .kars-check-label { border-color: var(--lux-accent); background: rgba(201, 164, 92, 0.12); }
+.kars-check-input:checked + .kars-check-label { border-color: var(--lux-accent); background: rgba(47, 207, 114, 0.14); }
 .kars-check-label::before {
   content: '';
   width: 22px;
@@ -280,7 +280,7 @@
   white-space: nowrap;
 }
 .kars-nav-link:hover { color: var(--lux-text); text-decoration: none; }
-.kars-nav-link.active { color: var(--lux-accent); background: rgba(201, 164, 92, 0.12); }
+.kars-nav-link.active { color: var(--lux-accent); background: rgba(47, 207, 114, 0.14); }
 .kars-nav-actions { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }
 .kars-bell { position: relative; }
 .kars-badge {
@@ -346,6 +346,7 @@
 .kars-tag--promo { background: #1d4ed8; border-color: transparent; }
 .kars-tag--sold { background: #334155; border-color: transparent; }
 .kars-tag--new { background: var(--lux-accent); color: var(--lux-accent-ink); border-color: transparent; }
+.kars-tag--recherche { background: var(--lux-demand); color: #1d1140; border-color: transparent; }
 .kars-tag--mine { background: transparent; color: var(--lux-accent); border-color: var(--lux-accent); }
 .kars-tag--ok { background: var(--lux-success); color: #062b16; border-color: transparent; }
 .kars-tag--muted { background: rgba(0, 0, 0, 0.35); color: var(--lux-muted); border-color: var(--lux-border); }
@@ -406,7 +407,7 @@ a.kars-card:hover { transform: translateY(-3px); border-color: var(--lux-accent)
 .kars-group-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0.6rem; max-height: 480px; overflow-y: auto; padding: 0.25rem; }
 .kars-group .kars-check-label { font-weight: 600; }
 .kars-group .kars-check-label span.kars-hint { display: block; }
-.kars-group.is-selected .kars-check-label { border-color: var(--lux-accent); background: rgba(201, 164, 92, 0.12); }
+.kars-group.is-selected .kars-check-label { border-color: var(--lux-accent); background: rgba(47, 207, 114, 0.14); }
 .kars-sync .kars-form--inline { grid-template-columns: 1fr auto; }
 .kars-steps { display: grid; gap: 0.35rem; padding-left: 1.25rem; list-style: decimal; color: var(--lux-muted); font-size: 0.95rem; }
 .kars-steps li::marker { color: var(--lux-accent); font-weight: 800; }
@@ -522,10 +523,10 @@ a.kars-post:hover { border-color: var(--lux-accent); }
 /* ───────────────────────────── hub strategy ───────────────────────────── */
 
 /* Gallery badges (computed by the API) */
-.kars-tag--opportunity { background: var(--lux-accent); color: var(--lux-accent-ink); border-color: transparent; font-weight: 600; }
-.kars-tag--flash { background: #c2410c; color: #fff; border-color: transparent; }
+.kars-tag--opportunity { background: var(--lux-info); color: #06172d; border-color: transparent; font-weight: 600; }
+.kars-tag--flash { background: var(--lux-warning); color: #2a1600; border-color: transparent; }
 .kars-tag--urgent { background: #7c2d12; color: #fff; border-color: transparent; }
-.kars-tag--demand { background: #1e3a5f; color: #fff; border-color: transparent; }
+.kars-tag--demand { background: var(--lux-demand); color: #1d1140; border-color: transparent; }
 
 /* Market quote on a listing */
 .kars-quote { display: flex; flex-wrap: wrap; gap: 0.35rem 0.75rem; align-items: baseline; margin: 0.5rem 0 0.75rem; padding: 0.6rem 0.8rem;

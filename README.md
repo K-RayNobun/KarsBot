@@ -39,7 +39,7 @@ Prérequis : Node.js ≥ 20, PostgreSQL, Redis (partagés avec l'adaptateur Karn
 
 ```bash
 cp .env.example .env            # JWT_SECRET ≥ 32 caractères obligatoire en production
-npm ci && npm test              # 36 tests (unitaires + intégration sur PostgreSQL embarqué)
+npm ci && npm test              # 44 tests d'intégration (+ tests unitaires) sur PostgreSQL embarqué
 npm start                       # API http://localhost:3000
 npm run kars:bridge             # dans un second terminal
 npm run web:install && npm run web:dev
@@ -64,8 +64,10 @@ initiale, jamais le numéro). Vue « Mon matin » : ce que la nuit a apporté à
 
 - Types d'annonces : neuf (2 h), vente flash (24–72 h, prix optionnel), départ imminent (date
   limite), sous la cote (− `OPPORTUNITY_PCT` % sur la médiane du modèle/ville), vendu, demande.
-- Cote Kars : médiane, borne basse et haute par modèle/année/ville (`QUOTE_MIN_SAMPLE` annonces
-  minimum), recalculée toutes les 15 min.
+- Cote Kars : médiane et bornes par modèle / origine / année, règle 15 / 5 (au moins
+  `QUOTE_MIN_ADS` annonces du modèle, `QUOTE_MIN_QUALIFIED` comparables à ± 2 ans et origine
+  explicite ; une origine non précisée n'entre jamais dans la cote), recalculée toutes les 15 min.
+  Sans origine, la fiche montre les voitures similaires plutôt qu'une cote.
 - Recherche tolérante : fautes de frappe et prix (« 8M », « 8 millions »).
 - Essai gratuit 30 j, +15 j par vente déclarée (plafond 45 j) ; stock limité à 2 voitures ensuite.
 - Commission `COMMISSION_RATE` de la marge déclarée, présentée avant confirmation.
@@ -73,19 +75,50 @@ initiale, jamais le numéro). Vue « Mon matin » : ce que la nuit a apporté à
   PREMIUM immédiatement.
 - Hub : le bot promeut les voitures des membres (quota par palier : ASSOCIATE 2, BROKER 5, PREMIUM 10 ;
   rotation équitable, une passe par voiture et par jour), résumé matinal envoyé à `DIGEST_HOUR`.
-- « Diffuser » : la plateforme compose un message original (prix et commission facultatifs),
-  envoi immédiat ou programmé, annulable depuis la file ; puis avis après acceptation.
+- « Diffuser » : la plateforme compose un message original (prix et commission facultatifs,
+  envoyés dans des options repliées), envoi immédiat (« Pris en charge ») ou programmé ;
+  annulation dans les `UNDO_GRACE_MS` par la bannière « Annuler », puis depuis Activité pour
+  un envoi programmé. Aucune file d'envoi ni délai n'est montré au membre.
+
+### Couche communautaire (cahier UI/UX)
+
+- **Hub En Direct** : cartes plein écran (`GET /hub/cards?type=VENTE|ACHAT&scope=mine|community`),
+  au plus 2 badges (FLASH, OPPORTUNITY, NEW, RECHERCHE), rail d'actions, « déjà vue » par les
+  autres comptes (`ad_views`), lead partagé. Les ventes conclues vivent dans `GET /hub/closed`,
+  jamais dans le flux ; le « Bilan du soir » (`GET /hub/recap`) n'apparaît qu'une fois par jour.
+  Le flux communautaire exige un compte public (`PUT /profile/mode`) : 403 `PERSONAL_ACCOUNT` sinon.
+- **Double canal** : commentaire interne (`/ads/:id/comments`, sous la fiche, 30 s entre deux) et
+  réponse WhatsApp (`/ads/:id/reply`, file sortante enrichie « — via Kars », protection anti-spam
+  3 min `429 COOLDOWN`, `message_replies`), sans redirection vers WhatsApp.
+- **Cote & comparables** : `GET /ads/:id/comparables` rend les comparables (même modèle, ± 2 ans,
+  même origine explicite) ou, sans origine, les similaires seulement.
+- **Signalements** : `POST /ads/:id/reports` avec un motif obligatoire (`WRONG_INFO`,
+  `UNAVAILABLE`, `SUSPICIOUS`) ; 3 comptes distincts masquent une annonce, un expéditeur
+  signalé sur 2 annonces masquées est bloqué ; `DELETE /reports/:id` annule.
+- **Interrupteurs rapides** : `PATCH /ads/:id/price`, `PUT /ads/:id/commission`,
+  `POST /ads/:id/unsold` (annulation dans la minute), `PUT /ads/:id/sale-margin` (marge après
+  la vente, commission 15 %), `PUT /ads/:id/favorite`.
+- **Modèles de message** : `/message-templates` (1 en gratuit, 3–5 selon palier, variable
+  `message_templates` de `user_tier_limits`), choisis dans « Diffuser ».
+- **Profils** : `GET /profile`, `GET /members/:id` (404 pour un compte personnel), faits seulement
+  (ventes déclarées, portée, volume estimé) : jamais de note.
+- **Notifications & support** : `GET /notifications`, `POST /notifications/read`,
+  `POST /support/alerts` (une demande ouverte par type) ; rappel de fin d'essai à 15 jours
+  (`trialReminders`, tâche toutes les 6 h). Délais et compte à rebours retirés de `/tiers` et
+  `/subscription`.
 
 Routes `/api/intel/hub/*` : `feed`, `stats`, `night`, `matches`, `promotions`, `settings`,
-`market/quotes`, `market/quote`, `ads/:id/flash|urgent|sold`, `broadcast/preview|compose`,
-`sales`, `subscription`.
+`market/quotes`, `market/quote`, `cards`, `closed`, `recap`, `broadcast/preview|compose|undo`,
+`sales`, `subscription`, `prospects`.
 
 ## Sécurité
 
 - Mots de passe hachés (bcrypt), connexion limitée en débit, JWT 7 j (2 h visiteur), CORS par liste,
   en-têtes de sécurité, corps JSON borné à 1 Mo, messages d'erreur génériques.
 - Les rooms WebSocket sont dérivées d'un jeton vérifié ; le compte visiteur ne peut pas écrire.
-- Limites de débit lecture/écriture par IP (`RATE_LIMIT_PER_MIN`, `MUTATION_LIMIT_PER_MIN`).
+- Limites de débit lecture/écriture par IP (`RATE_LIMIT_PER_MIN`, `MUTATION_LIMIT_PER_MIN`),
+  connexion et appairage (`RATE_LIMIT_LOGIN_PER_MIN`, `RATE_LIMIT_LINK_PER_MIN`) ; un compte
+  confirmé comme expéditeur douteux est bloqué à l'ingest (`blocked_senders`).
 - Les envois WhatsApp passent par `outbound_queue` (espacement 60–105 s entre deux groupes,
   reprise avec backoff, abandon après 5 échecs).
 
@@ -94,4 +127,8 @@ Routes `/api/intel/hub/*` : `feed`, `stats`, `night`, `matches`, `promotions`, `
 `npm test` : tests unitaires (parseur, consommateur de stream avec Redis simulé, chemins de
 `require`) et tests d'intégration sur PGlite (PostgreSQL WASM) couvrant migrations, auth,
 extraction, isolation, inventaires, place centrale, liaison WhatsApp, file sortante, fil d'activité,
-cotes, ventes flash/imminentes, ventes déclarées, latence par palier, publication composée, promotion.
+cotes (règle 15 / 5), ventes flash/imminentes, ventes déclarées et leur annulation, latence par
+palier, publication composée, promotion, double canal commentaire/réponse, signalements et
+expéditeurs bloqués, modèles de message, profils public/personnel et cartes du Hub, interrupteurs
+rapides, notifications/support/rappel d'essai, absence de données (`NULL`, jamais « N/A ») et
+détection de l'origine.

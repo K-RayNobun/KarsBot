@@ -31,7 +31,7 @@ export function createSocket() {
     notifyRefresh('notifications');
     toast(`${n?.title || i18n.t('toast.notification')}${n?.body ? ` — ${n.body}` : ''}`, {
       icon: '📣', duration: 6000,
-      onClick: () => go(n?.post_id ? `/place/${n.post_id}` : '/myspace'),
+      onClick: () => go(n?.post_id ? `/place/${n.post_id}` : n?.car_id ? `/car/${n.car_id}` : '/notifications'),
     });
   });
   socket.on('NEW_PROPOSAL', (p) => {
@@ -68,5 +68,19 @@ export function createSocket() {
   socket.on('SOLD_DECLARED', () => {
     notifyRefresh('ads'); notifyRefresh('hub');
   });
+  // Back to the app after a while (phone locked, tunnel): the socket may have
+  // dropped. Reconnect, and ask every screen to reload its data once back.
+  let wasConnected = false;
+  const onVisible = () => {
+    if (document.visibilityState !== 'visible') return;
+    if (socket.disconnected) socket.connect();
+    else notifyRefresh('all');
+  };
+  socket.on('connect', () => {
+    if (wasConnected) notifyRefresh('all');
+    wasConnected = true;
+  });
+  document.addEventListener('visibilitychange', onVisible);
+  socket.cleanup = () => document.removeEventListener('visibilitychange', onVisible);
   return socket;
 }
