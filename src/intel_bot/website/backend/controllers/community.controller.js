@@ -593,7 +593,8 @@ exports.listNotifications = async (req, res) => {
 /** POST /support/alerts { kind, context } — the pairing failure alert (and any later kind). */
 exports.createSupportAlert = async (req, res) => {
     const kind = String(req.body?.kind || '').toUpperCase();
-    if (!['PAIRING', 'MEMBER_CHECK', 'OTHER'].includes(kind)) return res.status(400).json({ error: 'Type de demande invalide.' });
+    // MEMBER_CHECK is opened by the server alone (trust.js), never by a member.
+    if (!['PAIRING', 'OTHER'].includes(kind)) return res.status(400).json({ error: 'Type de demande invalide.' });
     const context = {};
     for (const k of ['attempt', 'code', 'message']) if (req.body?.context?.[k] != null) context[k] = String(req.body.context[k]).replace(/[^\w\s:.@-]/g, '').slice(0, 200);
     const open = await pool.query(`SELECT id FROM support_requests WHERE user_id = $1 AND kind = $2 AND status = 'OPEN'`, [req.user.userId, kind]);

@@ -1243,6 +1243,8 @@ test('notifications, support alerts, trial reminder and opaque delays', async ()
     const again = await api('POST', '/support/alerts', alice, { kind: 'PAIRING', context: { attempt: 3 } });
     assert.equal(again.status, 200);
     assert.equal(again.data.already, true, 'one open request per account');
+    assert.equal((await api('POST', '/support/alerts', alice, { kind: 'MEMBER_CHECK', context: {} })).status, 400, 'a member never opens a MEMBER_CHECK: the server alone does');
+    assert.equal((await api('POST', '/support/alerts', globalThis.__visitor, { kind: 'OTHER' })).status, 403, 'a visitor writes nothing');
     const list = await api('GET', '/notifications', alice);
     assert.ok(Array.isArray(list.data.notifications) && Array.isArray(list.data.alerts));
     assert.equal(list.data.support[0].id, created.data.id, 'the status of the support request is readable');
