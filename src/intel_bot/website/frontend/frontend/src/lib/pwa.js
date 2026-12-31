@@ -55,10 +55,12 @@ export function setupPwa() {
   window.addEventListener('load', async () => {
     try {
       const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-      let reloaded = false;
+      // The page reloads only when the member asked for the new version: the first
+      // installation (the page gets controlled at once) must never reload it.
+      let wantReload = false;
       let offeredFor = null; // the worker already proposed: one toast per version
       const offer = () => {
-        if (reloaded || !navigator.serviceWorker.controller || !registration.waiting || offeredFor === registration.waiting) return;
+        if (wantReload || !navigator.serviceWorker.controller || !registration.waiting || offeredFor === registration.waiting) return;
         offeredFor = registration.waiting;
         // The library of this build has no action slot: the button lives in the message.
         toast.custom((id) => createElement(
@@ -69,7 +71,7 @@ export function setupPwa() {
           createElement('button', {
             type: 'button',
             className: 'kars-toast-btn',
-            onClick: () => { toast.dismiss(id); registration.waiting?.postMessage({ type: 'SKIP_WAITING' }); },
+            onClick: () => { wantReload = true; toast.dismiss(id); registration.waiting?.postMessage({ type: 'SKIP_WAITING' }); },
           }, t('pwa.refresh')),
         ), { duration: Infinity });
       };
@@ -79,11 +81,7 @@ export function setupPwa() {
         const next = registration.installing;
         next?.addEventListener('statechange', () => { if (next.state === 'installed' && registration.waiting) offer(); });
       });
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (reloaded) return;
-        reloaded = true;
-        window.location.reload();
-      });
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (wantReload) window.location.reload(); });
       // A worker that lost its files (a cache flushed by the browser) is reinstalled at once.
       navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.type === 'SW_UPDATE') offer(); });
     } catch {
