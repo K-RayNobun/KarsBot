@@ -121,8 +121,15 @@ Routes `/api/intel/hub/*` : `feed`, `stats`, `night`, `matches`, `promotions`, `
   manifeste, icônes, bundles hachés) ; bundles en cache d'abord ; navigation réseau d'abord puis
   page en cache hors ligne ; l'API et le socket ne sont jamais mis en cache ; une nouvelle version
   attend l'accord du membre (« Actualiser »), puis remplace le cache.
-- Thème rouge et blanc par défaut (`colorMode` light) ; le thème sombre reste disponible. Le rouge
-  `#a31f1f` sur blanc est à 7,6 : 1 (AAA) ; les textes secondaires à 7 : 1.
+- Système visuel (`src/design.css`) : gris charbon par défaut en trois surfaces étagées (`surface-1/2/3`),
+  accents ciblés (FLASH ambre, NOUVEAU vert, RECHERCHE violet, OPPORTUNITY bleu), rouge de marque
+  `#a31f1f` pour les actions ; le thème rouge et blanc reste une option ( Profil > Réglages ou le
+  bouton lune / soleil de la barre du haut). Manrope (SIL OFL) embarquée : Display / Titre serré et
+  gras, Corps 400, Légende désaturée, chiffres à chasse fixe sur tous les montants.
+  Rayons en jetons (12 / 18 / 26 / 34 / 999 px, coins concentriques, squircle quand le navigateur
+  le sait). Sur téléphone : barre du haut compacte (avatar, « Bonjour », pastille de statut,
+  actions rondes) et dock flottant en pilule à onglet actif en capsule. Grilles bento (jeton
+  `--gap`), tuiles teintées, facepile des comptes publics actifs (`faces` de `/hub/recap`).
 - Mobile : zones tactiles de 48 px, `viewport-fit=cover`, champs à 16 px (pas de zoom de mise au
   point), `touch-action: manipulation`, rebond de page désactivé ; transitions de 110–200 ms
   respectant `prefers-reduced-motion`.

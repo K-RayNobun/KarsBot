@@ -222,8 +222,17 @@ exports.getRecap = async (req, res) => {
         );
         mine = r.rows[0];
     }
+    // The public accounts that published in the last day: the facepile of the evening recap.
+    const f = await pool.query(
+        `SELECT DISTINCT ON (u.id) u.id, u.full_name, u.identifier FROM cars c JOIN users u ON u.id = c.source_user_id
+         WHERE u.share_consent = TRUE AND u.is_visitor = FALSE AND c.hidden_at IS NULL AND c.created_at >= NOW() - INTERVAL '24 hours'
+         ORDER BY u.id, c.created_at DESC LIMIT 6`
+    );
     res.set('Cache-Control', 'no-store');
-    res.json({ adsToday: stats.adsToday, demandsToday: stats.demandsToday, salesWeek: stats.salesWeek, members: stats.activeMembers, mine });
+    res.json({
+        adsToday: stats.adsToday, demandsToday: stats.demandsToday, salesWeek: stats.salesWeek, members: stats.activeMembers, mine,
+        faces: f.rows.map((u) => ({ id: u.id, name: displayName(u) })),
+    });
 };
 
 /** Read a listing the viewer may read (own feed, or a public account's own listing), never a hidden one. */

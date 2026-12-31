@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadConfig } from '../lib/config';
+import TopBar from './TopBar';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Activity, Bell, Languages, LayoutGrid, LogOut, Plus, User } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -130,7 +131,7 @@ function TabLinks({ unread, onNavigate }) {
   );
 }
 
-export default function Navbar({ onLogout }) {
+export default function Navbar({ onLogout, colorMode, setColorMode }) {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const location = useLocation();
@@ -209,10 +210,17 @@ export default function Navbar({ onLogout }) {
         </div>
       </nav>
 
-      {/* Phones: the bottom bar, five fixed slots. */}
+      {/* Phones: the compact top bar and the floating dock. */}
       <nav className="kars-tabbar" aria-label={t('nav.main')}>
         <TabLinks unread={unread} onNavigate={reloadUnread} />
       </nav>
+      <TopBar
+        user={user}
+        unread={unread}
+        connected={live ? live.status === 'CONNECTED' || live.connected : bot.status === 'CONNECTED' ? true : (bot.status === 'NOT_LINKED' ? false : null)}
+        light={colorMode === 'light'}
+        onToggleTheme={() => setColorMode(colorMode === 'light' ? 'dark' : 'light')}
+      />
       {user && <DisconnectModal live={live} user={user} />}
     </>
   );

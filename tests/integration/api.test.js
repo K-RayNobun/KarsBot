@@ -1149,6 +1149,7 @@ test('profiles: public vs personal, community feed, cards, closed deals, recap, 
     assert.ok(closedDeals.data.some((c) => c.id === sold.data.id && c.sold_at), 'the sale joins the closed deals');
     const recap = await api('GET', '/hub/recap', bob);
     assert.ok(Number.isFinite(recap.data.adsToday) && recap.data.mine && Number.isFinite(recap.data.mine.ads), 'real figures only');
+    assert.ok(Array.isArray(recap.data.faces) && recap.data.faces.length >= 1 && recap.data.faces.every((x) => typeof x.name === 'string'), 'the public accounts that published today, named');
     // A demand is delayed for a tier: once visible, the card tells that others saw it, never the delay.
     const { clearTierCache } = require('../../src/intel_bot/services/tierManager');
     await pool.query(`UPDATE user_tier_limits SET demand_delay_minutes = 60 WHERE tier = 'ASSOCIATE'`);

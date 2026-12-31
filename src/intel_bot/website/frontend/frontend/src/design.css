@@ -1,0 +1,205 @@
+/* ------------------------------------------------------------------ design
+   The visual system of the Kars app (2026-12 design review), on top of the
+   base tokens: rounded, airy, modular.
+   - radius tokens (sm / md / lg / xl / full) with concentric corners;
+   - a floating pill dock and a compact top bar on a phone;
+   - bento grids: tiles of different sizes, tinted surfaces, no heavy borders;
+   - surfaces in three tiers on charcoal (light mode: white and soft grey). */
+
+/* ---- corners: squircle where the browser can, otherwise a generous arc ---- */
+.lux-card, .kars-tile, .kars-modal, .kars-item, .kars-fact, .kars-step, .welcome-card, .auth-form, .advanced-panel, .kars-group, .kars-check-label {
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+@supports (corner-shape: superellipse(1)) {
+  .lux-card, .kars-tile, .kars-modal, .kars-step, .welcome-card, .auth-form { corner-shape: var(--squircle); }
+}
+/* What sits inside a rounded card is rounded less: inner = outer - padding. */
+.lux-btn, .kars-input, .toggle-pill, .kars-seg, .kars-tabs, .kars-card-quote, .kars-card-own button, .kars-hub-chip, .kars-tag { border-radius: var(--r-full); }
+.lux-btn { padding: 0.65rem 1.15rem; font-weight: 700; font-size: 0.92rem; letter-spacing: -0.005em; }
+.lux-btn-primary { background: var(--brand-gradient); color: #ffffff; border: 0; }
+.lux-btn-primary:hover:not(:disabled) { background: var(--brand-gradient); filter: brightness(1.08); color: #ffffff; }
+.lux-btn--sm { border-radius: var(--r-full); }
+.kars-input, .search-input, .kars-select, textarea.kars-input { border-radius: var(--r-md); background: var(--surface-3); border-color: transparent; }
+textarea.kars-input { border-radius: var(--r-md); }
+.kars-input:focus, .search-input:focus { border-color: var(--lux-accent); box-shadow: 0 0 0 4px rgb(var(--lux-accent-rgb) / 0.22); }
+.search-input { background: var(--surface-3); border-color: transparent; font-size: 16px; font-weight: 500; }
+.kars-icon-btn, .kars-tabbar-icon, .kars-rail .kars-icon-svg { border-radius: 50%; }
+
+/* ---- surfaces: a card is a tier-2 surface; a tile may carry a tint ---- */
+.lux-card { padding: var(--pad); }
+.kars-tile {
+  position: relative;
+  min-width: 0;
+  padding: var(--pad);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  color: var(--lux-text);
+  text-decoration: none;
+  overflow: hidden;
+}
+.kars-tile:hover { text-decoration: none; }
+a.kars-tile:hover, button.kars-tile:hover { border-color: var(--border-strong); background: var(--surface-3); }
+.kars-tile--accent { background: rgb(var(--lux-accent-rgb) / 0.13); border-color: rgb(var(--lux-accent-rgb) / 0.22); }
+.kars-tile--ok { background: rgb(74 222 128 / 0.11); border-color: rgb(74 222 128 / 0.2); }
+.kars-tile--warn { background: rgb(251 191 36 / 0.12); border-color: rgb(251 191 36 / 0.22); }
+.kars-tile--info { background: rgb(124 184 255 / 0.12); border-color: rgb(124 184 255 / 0.22); }
+.kars-tile--demand { background: rgb(196 168 255 / 0.13); border-color: rgb(196 168 255 / 0.22); }
+.kars-tile--surface { background: var(--surface-3); }
+.kars-tile h2, .kars-tile h3 { font-size: 1rem; font-weight: 700; letter-spacing: -0.015em; }
+.kars-tile .kars-tile-label { display: block; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.01em; color: var(--lux-muted); }
+.kars-tile .kars-tile-value { display: block; font-size: clamp(1.5rem, 5vw, 2rem); font-weight: 800; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+.kars-tile--ok .kars-tile-value { color: var(--lux-success); }
+.kars-tile--warn .kars-tile-value { color: var(--lux-warning); }
+.kars-tile--info .kars-tile-value { color: var(--lux-info); }
+.kars-tile--demand .kars-tile-value { color: var(--lux-demand); }
+.kars-tile--accent .kars-tile-value { color: var(--lux-accent); }
+
+/* ---- bento: a modular grid, one gutter, a tile may span ---- */
+.kars-bento { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); }
+.kars-bento--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.kars-bento > .kars-bento--wide { grid-column: 1 / -1; }
+.kars-bento > .kars-bento--tall { grid-row: span 2; }
+@media (max-width: 639px) {
+  .kars-bento--3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kars-bento--3 > .kars-bento--wide { grid-column: 1 / -1; }
+}
+@media (max-width: 380px) { .kars-bento, .kars-bento--3 { grid-template-columns: 1fr; } }
+.kars-stack { display: grid; gap: var(--gap); }
+.kars-page, .kars-stack-page { display: grid; gap: 16px; }
+.kars-section { margin: 0; }
+
+/* ---- facepile: overlapping avatars, then the overflow ---- */
+.kars-facepile { display: inline-flex; align-items: center; }
+.kars-facepile > span {
+  display: grid; place-items: center; width: 30px; height: 30px; margin-left: -8px;
+  border-radius: 50%; border: 2px solid var(--surface-2); background: var(--surface-3);
+  color: var(--lux-text); font-size: 0.68rem; font-weight: 800;
+}
+.kars-facepile > span:first-child { margin-left: 0; }
+.kars-facepile > span.kars-facepile--more { background: var(--brand); color: #fff; font-variant-numeric: tabular-nums; }
+.kars-tile .kars-facepile { margin-top: 10px; }
+
+/* ---- the dock: a floating pill, the active tab as a capsule ---- */
+.kars-tabbar {
+  left: 50%; right: auto; bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  width: min(440px, calc(100% - 24px));
+  min-height: 64px;
+  padding: 6px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--surface-2) 90%, transparent);
+  backdrop-filter: var(--backdrop-blur);
+  -webkit-backdrop-filter: var(--backdrop-blur);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.28);
+}
+.light-mode .kars-tabbar { background: color-mix(in srgb, #ffffff 92%, transparent); box-shadow: 0 10px 30px rgb(163 31 31 / 0.10); }
+.kars-tabbar-link {
+  min-height: 52px; padding: 0.35rem 0.5rem 0.3rem;
+  border-radius: var(--r-full);
+  color: var(--lux-muted);
+  transition: background-color 180ms ease, color 180ms ease, transform 180ms ease;
+}
+.kars-tabbar-link.active { background: rgb(var(--lux-accent-rgb) / 0.16); color: var(--lux-accent); }
+.kars-tabbar-link--center { transform: none; background: none; }
+.kars-tabbar-link--center.active { background: none; }
+.kars-tabbar-plus {
+  width: 48px; height: 48px; border-radius: 50%;
+  background: var(--brand-gradient); color: #fff;
+  box-shadow: 0 0 0 5px var(--surface-1), 0 6px 14px rgb(163 31 31 / 0.35);
+}
+.light-mode .kars-tabbar-plus { box-shadow: 0 0 0 5px #fff, 0 6px 14px rgb(163 31 31 / 0.28); }
+.kars-tabbar-link--center.active .kars-tabbar-plus { background: var(--brand-gradient); }
+.kars-tabbar-label { font-size: 0.6rem; font-weight: 700; letter-spacing: 0; white-space: nowrap; }
+.kars-tabbar-icon .kars-badge { background: var(--brand); color: #fff; font-size: 0.62rem; }
+
+/* ---- the top bar on a phone: compact, avatar, pill, round actions ---- */
+.kars-topbar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 60;
+  display: none; align-items: center; gap: 8px;
+  height: calc(var(--bar-top) + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) 12px 0;
+  background: color-mix(in srgb, var(--surface-1) 88%, transparent);
+  backdrop-filter: var(--backdrop-blur); -webkit-backdrop-filter: var(--backdrop-blur);
+  border-bottom: 1px solid var(--border);
+}
+.kars-topbar-avatar { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 50%; background: var(--brand-gradient); color: #fff; font-weight: 800; font-size: 0.8rem; text-decoration: none; }
+.kars-topbar-id { display: grid; gap: 1px; min-width: 0; }
+.kars-topbar-hello { font-size: 0.95rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kars-topbar-pill { display: inline-flex; align-items: center; gap: 4px; font-size: 0.7rem; font-weight: 700; color: var(--lux-muted); }
+.kars-topbar-pill::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--lux-muted); }
+.kars-topbar-pill.ok::before { background: var(--lux-success); }
+.kars-topbar-pill.ko::before { background: var(--lux-danger); }
+.kars-topbar-spacer { flex: 1; }
+.kars-topbar .kars-icon-btn { width: 40px; height: 40px; min-height: 40px; border-radius: 50%; background: var(--surface-3); border: 1px solid var(--border); display: grid; place-items: center; color: var(--lux-text); text-decoration: none; position: relative; }
+.kars-topbar .kars-icon-btn .kars-badge { position: absolute; top: -4px; right: -4px; background: var(--brand); color: #fff; font-size: 0.62rem; }
+@media (max-width: 900px) {
+  .kars-topbar { display: flex; }
+  .luxury-theme .kars-main, .luxury-theme .kars-main > .lux-container { padding-bottom: calc(var(--dock) + env(safe-area-inset-bottom, 0px)); }
+  .luxury-theme .kars-main .kars-route > .lux-container { padding-bottom: calc(var(--dock) + env(safe-area-inset-bottom, 0px)); padding-top: calc(var(--bar-top) + env(safe-area-inset-top, 0px) + 0.75rem); }
+  .luxury-theme .kars-main .kars-route > .kars-page:not(.lux-container) { padding-top: calc(var(--bar-top) + env(safe-area-inset-top, 0px) + 0.75rem); }
+}
+
+/* ---- the Hub under the bar, above the dock ---- */
+@media (max-width: 900px) {
+  .kars-hub { height: calc(100dvh - var(--bar-top) - env(safe-area-inset-top, 0px) - var(--dock)); }
+  .kars-hub-top { top: calc(var(--bar-top) + env(safe-area-inset-top, 0px)); padding-top: 0.4rem; }
+  .kars-card-head { top: calc(var(--bar-top) + 7.2rem); }
+}
+@media (min-width: 901px) { .kars-card-head { top: 7.5rem; } }
+.kars-card-info { left: 1.25rem; right: 5.4rem; bottom: 1.6rem; padding: 0; }
+.kars-card-model { font-size: clamp(1.6rem, 7vw, 2.4rem); letter-spacing: -0.035em; font-weight: 800; }
+.kars-card-price strong { font-size: 1.45rem; letter-spacing: -0.02em; }
+.kars-card-quote { background: color-mix(in srgb, #121416 62%, transparent); border-color: rgb(255 255 255 / 0.14); }
+.kars-card-own button { background: color-mix(in srgb, #121416 62%, transparent); }
+.kars-card-veil { background: linear-gradient(180deg, rgb(10 12 14 / 0.55) 0%, rgb(10 12 14 / 0) 30%, rgb(10 12 14 / 0) 46%, rgb(11 14 16 / 0.95) 100%); }
+.kars-seg { background: var(--surface-3); border-color: transparent; padding: 4px; }
+.kars-seg button { font-weight: 700; }
+.kars-seg button[aria-pressed='true'] { background: var(--lux-accent); color: var(--lux-accent-ink); }
+.light-mode .kars-seg { background: #ffffff; border-color: var(--border); box-shadow: 0 1px 2px rgb(163 31 31 / 0.08); }
+.kars-hub-chip { background: var(--surface-2); border-color: var(--border); min-height: 40px; font-weight: 700; }
+
+/* ---- section tabs: a segmented capsule ---- */
+.kars-tabs.kars-activity-tabs { padding: 4px; background: var(--surface-2); border-color: var(--border); }
+.kars-tab { font-weight: 700; }
+.kars-tab.active { background: var(--brand-gradient); color: #fff; }
+.kars-tab.active svg { color: #fff; }
+
+/* ---- list rows: tiles, not bordered boxes ---- */
+.kars-item { background: var(--surface-2); border-color: var(--border); border-radius: var(--r-md); padding: 12px 14px; }
+.kars-tag { border-radius: var(--r-full); padding: 0.2rem 0.6rem; font-size: 0.7rem; letter-spacing: 0.02em; }
+.kars-undo { border-radius: var(--r-full); background: var(--surface-3); border-color: var(--border-strong); }
+.kars-toast-btn { background: var(--brand-gradient); }
+@media (max-width: 900px) { .kars-undo { bottom: calc(var(--dock) + 6px); } }
+
+/* ---- tiles: caption under the figure, a hint in a lighter caption, an icon inline ---- */
+.kars-tile .kars-tile-label { margin-top: 4px; }
+.kars-tile .kars-tile-hint { display: block; margin-top: 2px; font-size: 0.74rem; color: var(--lux-muted); opacity: 0.85; }
+.kars-tile > svg { position: absolute; top: 12px; right: 12px; color: var(--lux-muted); opacity: 0.7; }
+.kars-recap { padding: 1.5rem 1.25rem; gap: 14px; justify-items: stretch; text-align: left; }
+.kars-recap > h2, .kars-recap > .kars-muted { text-align: left; }
+.kars-recap .kars-bento { width: 100%; }
+.kars-recap .kars-tile { background: rgb(32 35 39 / 0.72); border-color: rgb(255 255 255 / 0.1); backdrop-filter: blur(8px); }
+.kars-recap .kars-tile--accent { background: rgb(255 107 107 / 0.16); border-color: rgb(255 107 107 / 0.3); }
+.kars-recap .kars-tile--ok { background: rgb(74 222 128 / 0.14); border-color: rgb(74 222 128 / 0.28); }
+.kars-recap .kars-tile--info { background: rgb(124 184 255 / 0.14); border-color: rgb(124 184 255 / 0.28); }
+.kars-recap .kars-tile--demand { background: rgb(196 168 255 / 0.14); border-color: rgb(196 168 255 / 0.28); }
+.kars-recap > .lux-btn { justify-self: start; border-radius: var(--r-full); }
+.kars-recap .kars-facepile > span { border-color: #202327; }
+
+/* ---- the facts of a fiche: tiles on the grid, same gutter ---- */
+.kars-detail dl.kars-fields, .kars-fields.kars-detail-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--gap); }
+.kars-detail .kars-field-row { margin: 0; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); }
+.kars-detail .kars-field-row dt { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--lux-muted); }
+.kars-detail .kars-field-row dd { margin: 2px 0 0; font-weight: 800; letter-spacing: -0.01em; font-size: 1rem; }
+
+/* ---- the registry (Liste): search pill in the flow, cards as tiles ---- */
+.lux-card .kars-price { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 639px) {
+  /* Two facts per row on a phone: the base rule forces one, the bento wants two. */
+  .kars-detail dl.kars-fields { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+}

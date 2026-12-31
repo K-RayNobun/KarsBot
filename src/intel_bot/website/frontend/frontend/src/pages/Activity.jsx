@@ -9,6 +9,7 @@ import { useApi, useAsync, useRefreshListener } from '../lib/hooks';
 import { formatDate, formatMoney, leadStatusLabel } from '../lib/format';
 import { EmptyState, ErrorState, Spinner } from '../components/Feedback';
 import LiveFeed from '../components/activity/LiveFeed';
+import { StatTiles } from '../components/StatTiles';
 
 const TABS = [
   { key: 'follow', label: 'activity.tab.follow', icon: Handshake },
@@ -29,6 +30,12 @@ function FollowTab() {
   const fired = alerts.data || [];
   return (
     <div className="kars-stack-page">
+      <StatTiles
+        items={[
+          { key: 'matches', value: matches.data?.count, label: t('activity.matches'), tone: 'accent' },
+          { key: 'alerts', value: fired.length, label: t('activity.alerts'), tone: 'info' },
+        ]}
+      />
       <section aria-labelledby="act-matches">
         <h2 id="act-matches" className="chars-title"><Handshake size={16} aria-hidden="true" /> {t('hub.matches_title', { count: matches.data?.count || 0 })}</h2>
         {list.length === 0 && <p className="kars-muted">{t('hub.matches_empty')}</p>}

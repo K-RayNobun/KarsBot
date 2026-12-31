@@ -18,6 +18,14 @@ const SORTS = ['recent', 'price_asc', 'price_desc'];
 export default function Registry() {
   const { t } = useTranslation();
   const [sp, setSp] = useSearchParams();
+  // The search button of the top bar lands here, cursor in the field.
+  useEffect(() => {
+    if (sp.get('focus') !== 'search') return;
+    document.querySelector('input[type=search]')?.focus();
+    const next = new URLSearchParams(sp);
+    next.delete('focus');
+    setSp(next, { replace: true });
+  }, [sp, setSp]);
   const [qInput, setQInput] = useState(sp.get('q') || '');
   const [filtersOpen, setFiltersOpen] = useState(() => ADVANCED_KEYS.some((k) => sp.get(k)));
   const [view, setView] = useState(sp.get('view') === 'list' ? 'list' : 'grid');

@@ -12,6 +12,7 @@ import Modal from '../components/Modal';
 import SwipeCard from '../components/hub/SwipeCard';
 import ViewSwitch from '../components/hub/ViewSwitch';
 import { ClosedDeals, ComparablesSheet, ExchangeSheet, ReportSheet } from '../components/hub/Sheets';
+import { Facepile, StatTiles } from '../components/StatTiles';
 
 const LIMIT = 10;
 const RECAP_AFTER = 2; // the recap card follows the third card of the stream
@@ -23,19 +24,18 @@ function RecapCard({ data, onSeen }) {
   const { t } = useTranslation();
   if (!data) return null;
   const mine = data.mine || {};
-  const cells = [
-    [data.adsToday, 'recap.ads'], [data.demandsToday, 'recap.demands'], [data.salesWeek, 'recap.sales'], [data.members, 'recap.members'],
+  const tiles = [
+    { key: 'ads', value: data.adsToday, label: t('recap.ads'), tone: 'accent' },
+    { key: 'demands', value: data.demandsToday, label: t('recap.demands'), tone: 'demand' },
+    { key: 'sales', value: data.salesWeek, label: t('recap.sales'), tone: 'ok' },
+    { key: 'members', value: data.members, label: t('recap.members'), tone: 'info', extra: data.faces?.length ? <Facepile faces={data.faces} /> : null },
   ];
   return (
     <section className="kars-card kars-recap" aria-label={t('recap.title')}>
       <Moon size={26} aria-hidden="true" />
       <h2>{t('recap.title')}</h2>
       <p className="kars-muted">{t('recap.intro')}</p>
-      <div className="kars-recap-grid">
-        {cells.map(([value, key]) => (
-          <div key={key} className="kars-recap-cell"><strong>{Number.isFinite(value) ? value : '—'}</strong><span>{t(key)}</span></div>
-        ))}
-      </div>
+      <StatTiles items={tiles} />
       {mine && Number.isFinite(mine.ads) && (
         <p className="kars-card-note">{t('recap.mine', { ads: mine.ads, demands: mine.demands, sold: mine.sold })}</p>
       )}

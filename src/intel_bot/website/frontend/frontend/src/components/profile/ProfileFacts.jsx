@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { ShieldCheck, Sprout, Truck, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatDate, initials, tierLabel } from '../../lib/format';
+import { StatTiles } from '../StatTiles';
 
 /**
  * The facts of a profile (brief §8.1, §10): WhatsApp verified, declared sales,
@@ -36,16 +37,10 @@ export default function ProfileFacts({ profile, me = false }) {
           </div>
         </div>
       </header>
-      <div className="kars-facts">
-        {CARDS.map(([icon, label, caption, hint]) => (
-          <div key={label} className="kars-fact">
-            <span className="kars-muted">{icon}</span>
-            <strong>{label}</strong>
-            <span className="kars-fact-label">{caption}</span>
-            <span>{hint}</span>
-          </div>
-        ))}
-      </div>
+      <StatTiles
+        wideFirst
+        items={CARDS.map(([icon, label, caption, hint]) => ({ key: caption, value: label, label: caption, hint, extra: icon }))}
+      />
       <section aria-labelledby="catalogue-title">
         <h3 id="catalogue-title" className="chars-title">{t('profile.catalogue', { count: catalogue.length })}</h3>
         {catalogue.length === 0 && <p className="kars-muted">{t('profile.catalogue_empty')}</p>}

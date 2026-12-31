@@ -6,6 +6,7 @@ import './index.css';
 import './luxury.css';
 import './kars.css';
 import './hub.css';
+import './design.css';
 import { setupPwa } from './lib/pwa.js';
 
 setupPwa();
@@ -22,3 +23,4 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     <App />
   </React.StrictMode>
 );
+

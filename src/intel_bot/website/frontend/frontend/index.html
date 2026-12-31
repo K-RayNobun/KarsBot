@@ -11,7 +11,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Kars" />
     <!-- The bar follows the theme: red in the red-and-white theme, charcoal in the dark one. -->
-    <meta name="theme-color" id="theme-color" content="#a31f1f" />
+    <meta name="theme-color" id="theme-color" content="#0f1113" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
@@ -31,13 +31,14 @@
       @media (prefers-reduced-motion: reduce) { #boot img { animation: none; } #boot { transition: none; } }
     </style>
   </head>
-  <body class="luxury-theme light-mode">
+  <body class="luxury-theme">
     <script>
       // The bar and the theme follow the chosen one (red and white by default, charcoal when chosen).
       try {
-        if (localStorage.getItem('colorMode') === 'dark') {
-          document.getElementById('theme-color').content = '#121416';
-          document.body.classList.remove('light-mode');
+        // Charcoal by default; red and white when chosen.
+        if (localStorage.getItem('colorMode') === 'light') {
+          document.getElementById('theme-color').content = '#a31f1f';
+          document.body.classList.add('light-mode');
         }
       } catch (e) {}
     </script>

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { api, errorMessage } from '../../lib/api';
 import { useApi, useRefreshListener } from '../../lib/hooks';
+import { StatTiles } from '../StatTiles';
 import { formatRelative, formatMoney } from '../../lib/format';
 import { CarCard } from '../../components/CarCard';
 import { EmptyState, ErrorState, Spinner } from '../../components/Feedback';
@@ -118,10 +119,6 @@ export default function LiveFeed() {
     try { await api.put('/hub/settings', { activity_visible: next }); toast.success(next ? t('hub.visible_on') : t('hub.visible_off')); } catch (err) { toast.error(errorMessage(err)); }
   };
 
-  const counters = [
-    [stats.data?.adsToday, 'hub.stat.ads'], [stats.data?.demandsToday, 'hub.stat.demands'],
-    [stats.data?.salesWeek, 'hub.stat.sales'], [stats.data?.activeMembers, 'hub.stat.members'],
-  ];
   const live = (stats.data?.recent || 0) > 0;
 
   return (
@@ -139,13 +136,16 @@ export default function LiveFeed() {
         </div>
       </header>
 
-      <div className="kars-counters" aria-live="polite">
-        {counters.map(([value, key]) => (
-          <div key={key} className="kars-counter">
-            <strong>{stats.data ? value : '…'}</strong>
-            <span>{t(key)}</span>
-          </div>
-        ))}
+      <div aria-live="polite">
+        <StatTiles
+          wideFirst
+          items={[
+            { key: 'ads', value: stats.data?.adsToday, label: t('hub.stat.ads'), tone: 'accent' },
+            { key: 'demands', value: stats.data?.demandsToday, label: t('hub.stat.demands'), tone: 'demand' },
+            { key: 'sales', value: stats.data?.salesWeek, label: t('hub.stat.sales'), tone: 'ok' },
+            { key: 'members', value: stats.data?.activeMembers, label: t('hub.stat.members'), tone: 'info' },
+          ]}
+        />
       </div>
 
       <div className="kars-tabs" role="tablist">

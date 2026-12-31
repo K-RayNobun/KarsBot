@@ -50,14 +50,14 @@ function AppShell() {
   const { isAuthenticated, signOut } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const [colorMode, setColorMode] = useState(() => localStorage.getItem('colorMode') || 'light');
+  const [colorMode, setColorMode] = useState(() => localStorage.getItem('colorMode') || 'dark');
   const [uiMode, setUiMode] = useState(() => localStorage.getItem('uiMode') || 'premium');
 
   useEffect(() => {
     localStorage.setItem('colorMode', colorMode);
     localStorage.setItem('uiMode', uiMode);
     const meta = document.getElementById('theme-color');
-    if (meta) meta.content = colorMode === 'light' ? '#a31f1f' : '#121416';
+    if (meta) meta.content = colorMode === 'light' ? '#a31f1f' : '#0f1113';
     // The theme lives on the body too: the screens rendered outside the shell (auth, pairing) share it.
     document.body.classList.toggle('light-mode', colorMode === 'light');
   }, [colorMode, uiMode]);
@@ -91,7 +91,7 @@ function AppShell() {
 
   return (
     <div className={`luxury-theme ${colorMode === 'light' ? 'light-mode' : ''} ${uiMode === 'standard' ? 'standard-ui' : ''}`}>
-      {showNav && <Navbar onLogout={logout} />}
+      {showNav && <Navbar onLogout={logout} colorMode={colorMode} setColorMode={setColorMode} />}
       <main id="main" className="kars-main">
         <div key={location.pathname} className="kars-route">
           <Outlet context={{ colorMode, setColorMode, uiMode, setUiMode }} />
