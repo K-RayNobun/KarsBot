@@ -233,11 +233,13 @@
   padding: calc(1.25rem + env(safe-area-inset-top, 0px)) 1rem calc(1.25rem + env(safe-area-inset-bottom, 0px));
 }
 .onboarding-screen--wide .welcome-card { max-width: 760px; }
+/* Design pass 2: the cards sit flatter and calmer — softer radius, hairline
+   border, one entrance motion, the wordmark doing the work. */
 .welcome-card {
   width: 100%;
-  max-width: 460px;
-  padding: 2.2rem 1.8rem;
-  border-radius: 24px;
+  max-width: 420px;
+  padding: 2.4rem 1.9rem 1.9rem;
+  border-radius: 20px;
   background: var(--card-bg);
   border: var(--card-border);
   backdrop-filter: var(--backdrop-blur);
@@ -245,20 +247,22 @@
   box-shadow: var(--lux-shadow);
   display: grid;
   gap: 1rem;
+  animation: kars-rise 240ms ease-out both;
 }
 .welcome-icon { color: var(--lux-accent); display: flex; justify-content: center; }
-.welcome-text { text-align: center; color: var(--lux-muted); font-size: 1.05rem; }
+.welcome-text { text-align: center; color: var(--lux-muted); font-size: 0.98rem; }
 .auth-form {
   width: 100%;
-  max-width: 480px;
-  padding: clamp(1.2rem, 3vw, var(--card-padding));
+  max-width: 420px;
+  padding: clamp(1.3rem, 3vw, 1.8rem);
   background: var(--card-bg);
   border: var(--card-border);
-  border-radius: var(--border-radius-card);
+  border-radius: 20px;
   backdrop-filter: var(--backdrop-blur);
   box-shadow: var(--lux-shadow);
   display: grid;
   gap: 1rem;
+  animation: kars-rise 240ms ease-out both;
 }
 @media (max-height: 880px) {
   /* A short phone: the login keeps the action buttons within the first screen. */
@@ -270,7 +274,7 @@
 }
 /* The account mode, chosen once at signup (UI audit §2). */
 .kars-signup-mode { border: 0; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
-.kars-signup-mode legend { font-size: 0.8rem; font-weight: 800; padding: 0 0 0.3rem; color: var(--lux-text); }
+.kars-signup-mode legend { font-size: 0.82rem; font-weight: 600; padding: 0 0 0.3rem; color: var(--lux-muted); }
 .standard-ui .serif { font-family: var(--lux-font); font-weight: 800; letter-spacing: 0.04em; }
 
 .spin { animation: kars-spin 1s linear infinite; }

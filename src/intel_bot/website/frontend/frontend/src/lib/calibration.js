@@ -22,7 +22,7 @@ export const FONTS = [
 ];
 
 export const REDS = [
-  { key: 'current', label: 'Rouge actuel', value: '#ff6b6b', valueLight: '#a31f1f' },
+  { key: 'current', label: 'Blanc (défaut)', value: '#ffffff', valueLight: '#ffffff' },
   { key: 'dark', label: 'Rouge sombre', value: '#a31f1f', valueLight: '#8a1414' },
   { key: 'bordeaux', label: 'Bordeaux', value: '#6e1226', valueLight: '#5a0e20' },
   { key: 'carmin', label: 'Carmin', value: '#b3123c', valueLight: '#960f33' },

@@ -53,15 +53,16 @@
   --brand: #a31f1f;
   --brand-gradient: linear-gradient(135deg, #c93535, #a31f1f);
 
-  /* Accents (brief §3, §6.1): green for trust and sending, amber for FLASH, blue for an opportunity, violet for a demand. */
+  /* Accents (brief §3, §6.1): green for trust and sending, amber for FLASH, blue for an opportunity, violet for a demand.
+     Design pass 2: the status hues sit a step calmer so they read on charcoal without clashing. */
   --lux-accent: #ff6b6b;
   --lux-accent-ink: #1c1919;
   --lux-accent-2: #f46666;
   --lux-danger: #ef5350;
-  --lux-success: #2fcf72;
-  --lux-warning: #fbbf24;
-  --lux-info: #7cb8ff;
-  --lux-demand: #c4a8ff;
+  --lux-success: #43c787;
+  --lux-warning: #e0b23e;
+  --lux-info: #8fb4e0;
+  --lux-demand: #b1a3e0;
   --lux-shadow: none;
   --lux-shadow-sm: none;
   --lux-font: 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -106,10 +107,10 @@
   --lux-accent-2: #8a1414;
   --lux-accent-rgb: 163 31 31;
   --lux-danger: #c62828;
-  --lux-success: #1b7a45;
-  --lux-warning: #a35d00;
-  --lux-info: #1f5fbf;
-  --lux-demand: #6b46c1;
+  --lux-success: #227a4d;
+  --lux-warning: #96660a;
+  --lux-info: #4a6f9e;
+  --lux-demand: #6e5fa8;
   --kars-bar: rgba(255, 255, 255, 0.96);
   --kars-surface: #ffffff;
   --kars-top-grad: rgba(255, 255, 255, 0.94);

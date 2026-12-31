@@ -91,22 +91,20 @@
 .cal-note { margin: 0.35rem 0 0; color: var(--lux-muted); font-size: 0.68rem; line-height: 1.4; }
 
 /* ---- where the calibration variables land on the real interface ---- */
-/* Red under test: the rail icons of the swipe card (dark red contour, audit §3.1). */
-.kars-rail .kars-icon-svg { color: var(--kars-rail-red, #b32020); }
-/* Border under test: the info panel of a swipe card and the compact list rows. */
-.kars-card-info { border-top: var(--kars-cal-border-width, 1px) var(--kars-cal-border-style, solid) rgb(255 255 255 / 0.1); }
-/* Render mode under test: outlined (coloured contour, no background) vs colored background. */
-.kars-rail .kars-icon-svg {
-  background: transparent;
-  border-radius: 50%;
-}
+/* Red under test: tints the rail icons and the active pill of the tab bar.
+   The shipped default is white icons on a scrim; the reds are what the
+   widget is there to try. */
+.kars-rail .kars-icon-svg { color: var(--kars-rail-red, #ffffff); }
+/* Border under test: the accordion rows of the List and the scrim rings of the rail. */
+.kars-acc { border-width: var(--kars-cal-border-width, 1px); border-style: var(--kars-cal-border-style, solid); }
+.kars-rail .kars-icon-svg { border-width: var(--kars-cal-border-width, 1px); }
+/* Render mode under test: outlined (scrim ring, no fill) vs colored fill. */
 html[data-cal-render='background'] .kars-rail .kars-icon-svg {
   background: var(--kars-rail-red, #b32020);
   color: #fff;
-  padding: 0.5rem;
-  border-radius: 50%;
+  border-color: transparent;
 }
-html[data-cal-render='background'] .kars-cardbadge--new {
+html[data-cal-render='background'] .kars-mark--new {
   background: var(--kars-rail-red, var(--lux-success));
   color: #fff;
   padding: 0.1rem 0.45rem;

@@ -130,6 +130,7 @@ export default function SwipeCard({ card, index, active, canWrite, onAction, onT
   const chips = String(card.characteristics || '').split(/\s*[|;,]\s*/).map((s) => s.trim()).filter(Boolean);
   const hasSpecsSlide = specs.length > 1 || chips.length > 0; // the fiche technique is always worth a last swipe (audit §4)
   const slideCount = photos.length + (hasSpecsSlide ? 1 : 0);
+  const onSpecs = hasSpecsSlide && slide === slideCount - 1; // the fiche technique replaces the overlay
 
   // Which photo the eye is on: the carousel follows, the dots follow with it.
   useEffect(() => {
@@ -152,7 +153,7 @@ export default function SwipeCard({ card, index, active, canWrite, onAction, onT
   const id = authorIdentity(card.author, t);
 
   return (
-    <section className={`kars-card ${tone}`} aria-label={`${card.model} ${card.price_text || ''}`} data-card-id={card.id}>
+    <section className={`kars-card ${tone} ${onSpecs ? 'kars-card--specs' : ''}`} aria-label={`${card.model} ${card.price_text || ''}`} data-card-id={card.id}>
       {/* Media zone (audit §3.1): 65 %+ of the screen, browsed photo by photo,
           the spec sheet as the last slide (audit §4). */}
       <div className="kars-media" onClick={onMediaTap}>
@@ -187,16 +188,13 @@ export default function SwipeCard({ card, index, active, canWrite, onAction, onT
             ))}
           </div>
         )}
-
-        {slideCount > 1 && (
-          <div className="kars-media-dots" aria-hidden="true">
-            {Array.from({ length: slideCount }, (_, i) => <span key={i} className={i === slide ? 'kars-media-dot kars-media-dot--on' : 'kars-media-dot'} />)}
-          </div>
-        )}
       </div>
 
-      {/* Right rail (audit §3.1): icons only, outlined, bold, dark red; the author's
-          circle is the only element that keeps a background. */}
+      {/* The veil: one gradient, clear in the middle, strong where the text sits. */}
+      <div className="kars-card-veil" aria-hidden="true" />
+
+      {/* Right rail (design pass 2): white icons on a soft scrim, legible on any
+          photo; the brand red marks the active state only. */}
       <div className="kars-rail" role="toolbar" aria-label={t('hub.actions')}>
         {id.member ? (
           id.link ? (
@@ -231,8 +229,14 @@ export default function SwipeCard({ card, index, active, canWrite, onAction, onT
         )}
       </div>
 
-      {/* Key facts (audit §3.1): a slim panel under the media, tight hierarchy. */}
+      {/* Key facts (design pass 2): overlaid on the bottom gradient, the price
+          as the strong figure, the gallery dots just above the model. */}
       <div className="kars-card-info">
+        {slideCount > 1 && (
+          <div className="kars-media-dots" aria-hidden="true">
+            {Array.from({ length: slideCount }, (_, i) => <span key={i} className={i === slide ? 'kars-media-dot kars-media-dot--on' : 'kars-media-dot'} />)}
+          </div>
+        )}
         <h2 className="kars-card-model">{card.model || '—'}</h2>
         <p className="kars-card-meta">
           <strong>{card.year || '—'}</strong>

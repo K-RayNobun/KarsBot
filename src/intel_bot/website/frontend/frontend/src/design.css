@@ -144,12 +144,12 @@ a.kars-tile:hover, button.kars-tile:hover { border-color: var(--border-strong); 
 
 /* ---- the Hub under the bar, above the dock ---- */
 @media (max-width: 900px) {
-  .kars-hub { height: calc(100dvh - var(--bar-top) - env(safe-area-inset-top, 0px) - var(--dock)); }
+  .kars-hub { height: 100dvh; }
   .kars-hub-top { top: calc(var(--bar-top) + env(safe-area-inset-top, 0px)); padding-top: 0.4rem; }
   .kars-card-head { top: calc(var(--bar-top) + 7.2rem); }
 }
 @media (min-width: 901px) { .kars-card-head { top: 7.5rem; } }
-.kars-card-info { left: 1.25rem; right: 5.4rem; bottom: 1.6rem; padding: 0; }
+.kars-card-info { left: 1.1rem; right: 4.9rem; bottom: calc(1.15rem + env(safe-area-inset-bottom, 0px) + var(--kars-info-lift, 0px)); padding: 0; }
 .kars-card-model { font-size: clamp(1.6rem, 7vw, 2.4rem); letter-spacing: -0.035em; font-weight: 800; }
 .kars-card-price strong { font-size: 1.45rem; letter-spacing: -0.02em; }
 .kars-card-quote { background: color-mix(in srgb, #121416 62%, transparent); border-color: rgb(255 255 255 / 0.14); }
