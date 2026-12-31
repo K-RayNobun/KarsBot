@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { BellPlus, Bookmark, Car, CheckCheck, Moon, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { api, errorMessage, mediaUrl, notifyRefresh } from '../lib/api';
 import { useAuth } from '../lib/auth.jsx';
 import { useAsync, useRefreshListener } from '../lib/hooks';
-import { useUndo } from '../components/Undo';
 import { EmptyState, ErrorState, Spinner } from '../components/Feedback';
 import Modal from '../components/Modal';
 import SwipeCard from '../components/hub/SwipeCard';
 import ViewSwitch from '../components/hub/ViewSwitch';
-import { ClosedDeals, ComparablesSheet, ExchangeSheet, ReportSheet } from '../components/hub/Sheets';
+import TypeSwitch from '../components/hub/TypeSwitch';
+import { ComparablesSheet, ExchangeSheet, ReportSheet } from '../components/hub/Sheets';
 import { Facepile, StatTiles } from '../components/StatTiles';
 
 const LIMIT = 10;
@@ -83,8 +83,6 @@ function SaveSheet({ card, open, onClose, onSaved }) {
 export default function Hub() {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const navigate = useNavigate();
-  const { offer } = useUndo();
   const [sp, setSp] = useSearchParams();
   const type = sp.get('type') === 'ACHAT' ? 'ACHAT' : 'VENTE';
   const scope = sp.get('scope') === 'community' ? 'community' : 'mine';
@@ -97,8 +95,8 @@ export default function Hub() {
   const [error, setError] = useState(null);
   const [active, setActive] = useState(0);
   const [sheet, setSheet] = useState(null); // { kind, card }
-  const [closedCount, setClosedCount] = useState(0);
   const [isPublic, setIsPublic] = useState(false);
+  const [chrome, setChrome] = useState(false); // nav bar and toggles: hidden at rest, a tap brings them back (audit §3.2)
   const [recap, setRecap] = useState(null);
   const [recapShown, setRecapShown] = useState(() => sessionStorage.getItem(recapKey()) === '1');
   const recapInStream = Boolean(recap) && !recapShown;
@@ -134,8 +132,13 @@ export default function Hub() {
   // A personal account cannot read the community stream: back to my groups.
   useEffect(() => {
     api.get('/profile', { silent: true }).then((r) => setIsPublic(r.data?.settings?.mode === 'PUBLIC')).catch(() => {});
-    api.get('/hub/closed', { silent: true }).then((r) => setClosedCount((r.data || []).length)).catch(() => {});
   }, []);
+
+  // Immersive at rest: the bottom bar and the toggles sit under a tap (audit §3.2).
+  useEffect(() => {
+    document.body.classList.toggle('kars-hub-immersive', !chrome);
+    return () => document.body.classList.remove('kars-hub-immersive');
+  }, [chrome]);
   // A realtime push reloads the stream only while the member is at its top: a swipe in progress is never interrupted.
   useRefreshListener(['ads', 'hub'], () => { if (status === 'ready' && active === 0) load().catch(() => {}); });
 
@@ -197,48 +200,22 @@ export default function Hub() {
 
   const updateCard = (id, patchFn) => setItems((prev) => prev.map((c) => (c.id === id ? patchFn(c) : c)));
 
-  const shareOwn = async (card) => {
-    try {
-      const { data } = await api.get('/my/cars', { silent: true });
-      const groups = (data.groups || []).filter((g) => g.selected).map((g) => g.id);
-      if (!groups.length) { navigate(`/publier?car=${card.id}`); return; }
-      const res = await api.post('/broadcast/compose', { car_id: card.id, group_ids: groups, commission: card.commission || undefined });
-      notifyRefresh('hub');
-      offer(t('hub.shared_undo', { count: res.data.targets }), async () => {
-        await api.post('/broadcast/undo', { ids: res.data.outbound_ids || [] }).catch(() => {});
-      });
-    } catch (err) {
-      if (err.response?.status === 409 && /WhatsApp/.test(err.response?.data?.error || '')) navigate('/onboarding/sync');
-      else toast.error(errorMessage(err));
-    }
-  };
-
   const onAction = (kind, card) => {
     if (kind === 'save') { setSheet({ kind: 'save', card }); return; }
-    if (kind === 'share') {
-      if (card.is_direct && card.author?.mine) shareOwn(card);
-      else navigate(`/publier?car=${card.id}&direct=1`);
-      return;
-    }
     setSheet({ kind, card });
   };
 
   const cards = [];
   items.forEach((card, i) => {
-    cards.push({ key: `c-${card.id}`, node: <SwipeCard card={card} index={i} active={i === active} canWrite={!isVisitor} onAction={onAction} onUpdated={() => load().catch(() => {})} /> });
+    cards.push({ key: `c-${card.id}`, node: <SwipeCard card={card} index={i} active={i === active} canWrite={!isVisitor} onAction={onAction} onToggleChrome={() => setChrome((c) => !c)} /> });
     if (i === RECAP_AFTER && recapInStream) cards.push({ key: 'recap', node: <RecapCard data={recap} onSeen={() => { sessionStorage.setItem(recapKey(), '1'); setRecapShown(true); setRecap(null); }} /> });
   });
 
   const sheetCard = sheet?.card;
   return (
-    <div className="kars-hub">
+    <div className={`kars-hub ${chrome ? 'kars-hub--chrome' : ''}`}>
       <div className="kars-hub-top">
         <ViewSwitch view="swipe" type={type} scope={scope} />
-        <div className="kars-seg" role="group" aria-label={t('hub.type_label')}>
-          <button type="button" aria-pressed={type === 'VENTE'} onClick={() => patch({ type: 'VENTE' })}>{t('hub.type.VENTE')}</button>
-          <button type="button" aria-pressed={type === 'ACHAT'} onClick={() => patch({ type: 'ACHAT' })}>{t('hub.type.ACHAT')}</button>
-        </div>
-        {(isPublic && !isVisitor || closedCount > 0) && <span className="kars-hub-top-break" aria-hidden="true" />}
         {isPublic && !isVisitor && (
           <div className="kars-seg" role="group" aria-label={t('hub.scope_label2')}>
             <button type="button" aria-pressed={scope === 'mine'} onClick={() => patch({ scope: 'mine' })}>{t('hub.source.mine')}</button>
@@ -246,11 +223,7 @@ export default function Hub() {
           </div>
         )}
         <span className="kars-hub-top-spacer" />
-        {closedCount > 0 && (
-          <button type="button" className="kars-hub-chip kars-hub-chip--ok" onClick={() => setSheet({ kind: 'closed', card: null })}>
-            {t('hub.closed', { count: closedCount })}
-          </button>
-        )}
+        <TypeSwitch />
       </div>
 
       <div className="kars-swipe" ref={scroller} aria-busy={status === 'loading'}>
@@ -289,7 +262,6 @@ export default function Hub() {
       <ExchangeSheet card={sheetCard} open={sheet?.kind === 'exchange'} onClose={() => setSheet(null)} onChanged={() => load().catch(() => {})} />
       <ComparablesSheet card={sheetCard} open={sheet?.kind === 'compare'} onClose={() => setSheet(null)} />
       <ReportSheet card={sheetCard} open={sheet?.kind === 'report'} onClose={() => setSheet(null)} />
-      <ClosedDeals open={sheet?.kind === 'closed'} onClose={() => setSheet(null)} />
       {sheet?.kind === 'save' && (
         <SaveSheet card={sheetCard} open onClose={() => setSheet(null)} onSaved={(next) => updateCard(next.id, () => next)} />
       )}

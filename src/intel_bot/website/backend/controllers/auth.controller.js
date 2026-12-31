@@ -74,7 +74,7 @@ function validPassword(password) {
 // -------------------------------------------------------------------- accounts
 
 exports.register = async (req, res) => {
-    const { identifier, password, full_name, phone_number, language } = req.body || {};
+    const { identifier, password, full_name, phone_number, language, account_mode } = req.body || {};
     const id = normalizeIdentifier(identifier);
     const isEmail = EMAIL_RE.test(id);
     const isPhone = /^\d{5,20}$/.test(id);
@@ -86,10 +86,12 @@ exports.register = async (req, res) => {
     const lang = ['fr', 'en'].includes(language) ? language : 'fr';
     try {
         const hash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+        // Account mode is chosen once, at signup (UI audit): public shares in the community feed.
+        const shareConsent = account_mode === 'PUBLIC';
         const result = await pool.query(
-            `INSERT INTO users (phone_number, tier, language, identifier, password_hash, full_name)
-             VALUES ($1, 'ASSOCIATE', $2, $3, $4, $5) RETURNING *`,
-            [phone, lang, id, hash, String(full_name || '').trim() || null]
+            `INSERT INTO users (phone_number, tier, language, identifier, password_hash, full_name, share_consent)
+             VALUES ($1, 'ASSOCIATE', $2, $3, $4, $5, $6) RETURNING *`,
+            [phone, lang, id, hash, String(full_name || '').trim() || null, shareConsent]
         );
         res.status(201).json({ success: true, token: sign(result.rows[0]), user: publicUser(result.rows[0]) });
         if (!result.rows[0].is_visitor) recordActivity({ type: 'MEMBER_JOINED', user: result.rows[0], scope: 'collective', payload: {}, emit: false }).catch(() => {});

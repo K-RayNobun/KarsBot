@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigat
 import { Toaster } from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import { AuthProvider, useAuth } from './lib/auth.jsx';
+import { loadConfig } from './lib/config';
 import { createSocket } from './lib/socket';
 import { getToken } from './lib/api';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -29,6 +30,7 @@ import PlaceProposals from './pages/PlaceProposals';
 import FAQ from './pages/FAQ';
 import Contact from './pages/Contact';
 import NotFound from './pages/NotFound';
+import CalibrationWidget from './components/dev/CalibrationWidget';
 
 const PUBLIC_AUTH_ROUTES = /^\/onboarding(\/(login|signup))?$/;
 /** The app opens on the Hub, first visit like the next ones (brief §4). */
@@ -52,6 +54,11 @@ function AppShell() {
   const navigate = useNavigate();
   const [colorMode, setColorMode] = useState(() => localStorage.getItem('colorMode') || 'dark');
   const [uiMode, setUiMode] = useState(() => localStorage.getItem('uiMode') || 'premium');
+  const [calibration, setCalibration] = useState(false);
+  useEffect(() => {
+    // The calibration widget (UI audit §6) ships on demo deployments; ?calibration=1 forces it.
+    loadConfig().then((c) => setCalibration(Boolean(c.demo) || new URLSearchParams(window.location.search).has('calibration'))).catch(() => {});
+  }, []);
 
   useEffect(() => {
     localStorage.setItem('colorMode', colorMode);
@@ -97,6 +104,7 @@ function AppShell() {
           <Outlet context={{ colorMode, setColorMode, uiMode, setUiMode }} />
         </div>
       </main>
+      {calibration && <CalibrationWidget />}
     </div>
   );
 }

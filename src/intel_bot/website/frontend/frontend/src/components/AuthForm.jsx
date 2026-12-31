@@ -12,7 +12,7 @@ export default function AuthForm({ type }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { signIn } = useAuth();
-  const [form, setForm] = useState({ identifier: '', password: '', full_name: '', language: i18n.language.startsWith('en') ? 'en' : 'fr' });
+  const [form, setForm] = useState({ identifier: '', password: '', full_name: '', language: i18n.language.startsWith('en') ? 'en' : 'fr', account_mode: 'PERSONNEL' });
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const { run, pending } = useAsync();
@@ -22,7 +22,7 @@ export default function AuthForm({ type }) {
     e.preventDefault();
     setError('');
     const body = isSignup
-      ? { identifier: form.identifier.trim(), password: form.password, full_name: form.full_name.trim() || undefined, language: form.language }
+      ? { identifier: form.identifier.trim(), password: form.password, full_name: form.full_name.trim() || undefined, language: form.language, account_mode: form.account_mode }
       : { identifier: form.identifier.trim(), password: form.password };
     const { ok, data, error: err } = await run(() => api.post(isSignup ? '/register' : '/login', body, { silent: true }));
     if (ok) {
@@ -94,6 +94,23 @@ export default function AuthForm({ type }) {
               <option value="fr">Français</option>
               <option value="en">English</option>
             </SelectInput>
+          )}
+          {/* Account mode: chosen once, here, never again on the profile (UI audit §2). */}
+          {isSignup && (
+            <fieldset className="kars-signup-mode">
+              <legend>{t('auth.account_mode')}</legend>
+              <div className="kars-mode" role="radiogroup" aria-label={t('auth.account_mode')}>
+                <label className="kars-mode-choice">
+                  <input type="radio" name="signup-mode" checked={form.account_mode === 'PERSONNEL'} onChange={() => setForm({ ...form, account_mode: 'PERSONNEL' })} />
+                  <span><strong>{t('auth.mode_personal')}</strong><span>{t('auth.mode_personal_hint')}</span></span>
+                </label>
+                <label className="kars-mode-choice">
+                  <input type="radio" name="signup-mode" checked={form.account_mode === 'PUBLIC'} onChange={() => setForm({ ...form, account_mode: 'PUBLIC' })} />
+                  <span><strong>{t('auth.mode_public')}</strong><span>{t('auth.mode_public_hint')}</span></span>
+                </label>
+              </div>
+              <p className="kars-muted kars-hint">{t('auth.mode_exact')}</p>
+            </fieldset>
           )}
           <button type="submit" className="lux-btn lux-btn-primary" disabled={pending}>
             {pending ? <Loader2 size={18} className="spin" aria-hidden="true" /> : null}

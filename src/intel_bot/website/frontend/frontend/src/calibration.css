@@ -1,0 +1,114 @@
+/* ------------------------------------------------------------------
+   The visual calibration widget (UI audit §6): a compact, draggable,
+   tabbed panel. Test equipment for the demo — never part of the product UI. */
+
+.cal-widget {
+  position: fixed;
+  z-index: 12000;
+  width: 232px;
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: var(--kars-surface);
+  backdrop-filter: var(--backdrop-blur);
+  -webkit-backdrop-filter: var(--backdrop-blur);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+  font-size: 0.78rem;
+  color: var(--lux-text);
+  touch-action: none;
+}
+.cal-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 34px;
+  padding: 0 0.45rem 0 0.6rem;
+  border-bottom: 1px solid var(--border);
+  cursor: grab;
+  user-select: none;
+  color: var(--lux-muted);
+}
+.cal-head:active { cursor: grabbing; }
+.cal-head-title { flex: 1; font-weight: 800; letter-spacing: 0.02em; color: var(--lux-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-head-btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--lux-muted);
+}
+.cal-head-btn:hover { color: var(--lux-text); background: rgba(127, 127, 127, 0.14); }
+.cal-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 6px 6px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cal-tabs::-webkit-scrollbar { display: none; }
+.cal-tab {
+  flex: none;
+  padding: 0.3rem 0.5rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--lux-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.cal-tab--on { color: var(--kars-rail-red, var(--lux-accent)); border-bottom-color: var(--kars-rail-red, var(--lux-accent)); }
+.cal-body {
+  max-height: min(46dvh, 300px);
+  overflow-y: auto;
+  padding: 0.5rem;
+  overscroll-behavior: contain;
+}
+.cal-list { display: grid; gap: 0.3rem; }
+.cal-option {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 36px;
+  padding: 0.25rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--lux-text);
+  font-size: 0.76rem;
+  text-align: left;
+}
+.cal-option--on { border-color: var(--kars-rail-red, var(--lux-accent)); background: rgb(163 31 31 / 0.12); }
+.cal-swatch { display: flex; align-items: center; gap: 0.4rem; min-height: 36px; padding: 0.25rem 0.55rem; border: 1px solid var(--border); border-radius: 9px; background: transparent; color: var(--lux-text); }
+.cal-swatch--on { border-color: var(--kars-rail-red, var(--lux-accent)); background: rgb(163 31 31 / 0.12); }
+.cal-swatch-dot { width: 16px; height: 16px; border-radius: 50%; flex: none; border: 1px solid rgba(255, 255, 255, 0.25); }
+.cal-swatch-dot--light { margin-left: -10px; }
+.cal-swatch-label { font-size: 0.76rem; }
+.cal-border-sample { width: 34px; height: 20px; border-color: var(--kars-rail-red, var(--lux-accent)); border-radius: 4px; flex: none; }
+.cal-note { margin: 0.35rem 0 0; color: var(--lux-muted); font-size: 0.68rem; line-height: 1.4; }
+
+/* ---- where the calibration variables land on the real interface ---- */
+/* Red under test: the rail icons of the swipe card (dark red contour, audit §3.1). */
+.kars-rail .kars-icon-svg { color: var(--kars-rail-red, #b32020); }
+/* Border under test: the info panel of a swipe card and the compact list rows. */
+.kars-card-info { border-top: var(--kars-cal-border-width, 1px) var(--kars-cal-border-style, solid) rgb(255 255 255 / 0.1); }
+/* Render mode under test: outlined (coloured contour, no background) vs colored background. */
+.kars-rail .kars-icon-svg {
+  background: transparent;
+  border-radius: 50%;
+}
+html[data-cal-render='background'] .kars-rail .kars-icon-svg {
+  background: var(--kars-rail-red, #b32020);
+  color: #fff;
+  padding: 0.5rem;
+  border-radius: 50%;
+}
+html[data-cal-render='background'] .kars-cardbadge--new {
+  background: var(--kars-rail-red, var(--lux-success));
+  color: #fff;
+  padding: 0.1rem 0.45rem;
+  border-radius: 6px;
+}

@@ -98,22 +98,21 @@ a.kars-tile:hover, button.kars-tile:hover { border-color: var(--border-strong); 
 }
 .light-mode .kars-tabbar { background: color-mix(in srgb, #ffffff 92%, transparent); box-shadow: 0 10px 30px rgb(163 31 31 / 0.10); }
 .kars-tabbar-link {
-  min-height: 52px; padding: 0.35rem 0.5rem 0.3rem;
+  min-height: 44px; padding: 0.25rem 0.5rem;
   border-radius: var(--r-full);
   color: var(--lux-muted);
   transition: background-color 180ms ease, color 180ms ease, transform 180ms ease;
 }
-.kars-tabbar-link.active { background: rgb(var(--lux-accent-rgb) / 0.16); color: var(--lux-accent); }
+.kars-tabbar-link.active { background: rgb(var(--lux-accent-rgb) / 0.14); color: var(--lux-accent); }
 .kars-tabbar-link--center { transform: none; background: none; }
 .kars-tabbar-link--center.active { background: none; }
 .kars-tabbar-plus {
-  width: 48px; height: 48px; border-radius: 50%;
+  width: 40px; height: 40px; border-radius: 50%;
   background: var(--brand-gradient); color: #fff;
-  box-shadow: 0 0 0 5px var(--surface-1), 0 6px 14px rgb(163 31 31 / 0.35);
+  box-shadow: 0 0 0 4px var(--surface-1), 0 6px 14px rgb(163 31 31 / 0.35);
 }
-.light-mode .kars-tabbar-plus { box-shadow: 0 0 0 5px #fff, 0 6px 14px rgb(163 31 31 / 0.28); }
+.light-mode .kars-tabbar-plus { box-shadow: 0 0 0 4px #fff, 0 6px 14px rgb(163 31 31 / 0.28); }
 .kars-tabbar-link--center.active .kars-tabbar-plus { background: var(--brand-gradient); }
-.kars-tabbar-label { font-size: 0.6rem; font-weight: 700; letter-spacing: 0; white-space: nowrap; }
 .kars-tabbar-icon .kars-badge { background: var(--brand); color: #fff; font-size: 0.62rem; }
 
 /* ---- the top bar on a phone: compact, avatar, pill, round actions ---- */
@@ -192,9 +191,9 @@ a.kars-tile:hover, button.kars-tile:hover { border-color: var(--border-strong); 
 
 /* ---- the facts of a fiche: tiles on the grid, same gutter ---- */
 .kars-detail dl.kars-fields, .kars-fields.kars-detail-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--gap); }
-.kars-detail .kars-field-row { margin: 0; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); }
+.kars-detail .kars-field-row { margin: 0; padding: 10px 0; background: none; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
 .kars-detail .kars-field-row dt { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--lux-muted); }
-.kars-detail .kars-field-row dd { margin: 2px 0 0; font-weight: 800; letter-spacing: -0.01em; font-size: 1rem; }
+.kars-detail .kars-field-row dd { margin: 0; font-weight: 800; letter-spacing: -0.01em; font-size: 1rem; }
 
 /* ---- the registry (Liste): search pill in the flow, cards as tiles ---- */
 .lux-card .kars-price { font-variant-numeric: tabular-nums; }

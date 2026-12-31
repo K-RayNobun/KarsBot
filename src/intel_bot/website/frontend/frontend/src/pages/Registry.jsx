@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Download, LayoutGrid, List, Search, Sliders, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, Search, Sliders, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api, downloadCsv } from '../lib/api';
 import { useApi, useDebounce, useRefreshListener } from '../lib/hooks';
-import { CardGridSkeleton, CarTable, CarCard } from '../components/CarCard';
+import { CardGridSkeleton, CarAccordionList } from '../components/CarCard';
 import { EmptyState, ErrorState } from '../components/Feedback';
 import { NumberInput, SelectInput } from '../components/FormFields';
 import ViewSwitch from '../components/hub/ViewSwitch';
+import TypeSwitch from '../components/hub/TypeSwitch';
 
 const PAGE_SIZE = 24;
 const ADVANCED_KEYS = ['city', 'brand', 'minPrice', 'maxPrice', 'minYear', 'maxYear', 'badge'];
@@ -28,7 +29,7 @@ export default function Registry() {
   }, [sp, setSp]);
   const [qInput, setQInput] = useState(sp.get('q') || '');
   const [filtersOpen, setFiltersOpen] = useState(() => ADVANCED_KEYS.some((k) => sp.get(k)));
-  const [view, setView] = useState(sp.get('view') === 'list' ? 'list' : 'grid');
+  const [openId, setOpenId] = useState(undefined); // undefined = the first row featured (audit §5), null = all closed
   const [exporting, setExporting] = useState(false);
 
   const params = useMemo(() => ({
@@ -94,37 +95,13 @@ export default function Registry() {
   const showSkeleton = loading && !data;
 
   return (
-    <div className="lux-container kars-page">
-      <header className="kars-page-head">
-        <div>
-          <h1 className="serif kars-title kars-title--page">{t('registry.title')}</h1>
-          <p className="kars-muted">{t('registry.subtitle')}</p>
-        </div>
-        <div className="kars-row">
-          <ViewSwitch view="list" type={sp.get('type') === 'ACHAT' ? 'ACHAT' : 'VENTE'} />
-          <button type="button" className="kars-icon-btn" onClick={() => setView('grid')} aria-label={t('registry.view_grid')} aria-pressed={view === 'grid'} disabled={view === 'grid'}>
-            <LayoutGrid size={20} aria-hidden="true" />
-          </button>
-          <button type="button" className="kars-icon-btn" onClick={() => setView('list')} aria-label={t('registry.view_list')} aria-pressed={view === 'list'} disabled={view === 'list'}>
-            <List size={20} aria-hidden="true" />
-          </button>
-        </div>
+    <div className="lux-container kars-page kars-registry">
+      <header className="kars-page-head kars-page-head--list">
+        <h1 className="kars-title kars-title--page kars-title--compact">{t('registry.title')}</h1>
+        <span className="kars-hub-top-spacer" />
+        <ViewSwitch view="list" type={type} />
+        <TypeSwitch />
       </header>
-
-      <div className="kars-tabs" role="tablist" aria-label={t('registry.type_label')}>
-        {['VENTE', 'ACHAT'].map((tp) => (
-          <button
-            key={tp}
-            type="button"
-            role="tab"
-            aria-selected={type === tp}
-            className={`kars-tab ${type === tp ? 'active' : ''}`}
-            onClick={() => setParams({ type: tp, page: 1 })}
-          >
-            {t(`registry.type.${tp}`)}
-          </button>
-        ))}
-      </div>
 
       <div className="search-container">
         <div className="search-input-wrapper">
@@ -217,13 +194,11 @@ export default function Registry() {
 
       {!error && !showSkeleton && items.length > 0 && (
         <div className={loading ? 'kars-is-loading' : ''} aria-busy={loading}>
-          {view === 'grid' ? (
-            <div className="lux-grid">
-              {items.map((car) => <CarCard key={car.id} car={car} />)}
-            </div>
-          ) : (
-            <CarTable cars={items} />
-          )}
+          <CarAccordionList
+            cars={items}
+            openId={openId === undefined ? (items[0]?.id ?? null) : openId}
+            onToggle={(id) => setOpenId((prev) => ((prev === undefined ? items[0]?.id : prev) === id ? null : id))}
+          />
         </div>
       )}
 

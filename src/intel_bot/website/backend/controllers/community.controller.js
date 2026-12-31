@@ -97,6 +97,7 @@ function toCard(row, ctx, config) {
         condition: car.condition,
         origin: car.origin,
         image: car.media_urls[0] || null,
+        media_urls: car.media_urls,
         media_count: car.media_urls.length,
         created_at: car.created_at,
         group_name: car.group_name,

@@ -48,7 +48,7 @@
   --gap: 12px;
   --pad: 16px;
   --bar-top: 54px;
-  --dock: 84px;
+  --dock: 58px; /* slim tab bar (UI audit §3.2) */
   --squircle: superellipse(1.4);
   --brand: #a31f1f;
   --brand-gradient: linear-gradient(135deg, #c93535, #a31f1f);
@@ -125,7 +125,7 @@ html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; touch-action: ma
 
 body {
   margin: 0;
-  min-height: 100vh;
+  min-height: 100dvh;
   background: var(--lux-bg);
   color: var(--lux-text);
   font-family: var(--lux-font);

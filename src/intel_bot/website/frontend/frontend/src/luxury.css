@@ -3,7 +3,7 @@
    Keep these class names; new pieces live in kars.css. */
 
 .luxury-theme {
-  min-height: 100vh;
+  min-height: 100dvh;
   background:
     radial-gradient(1100px 600px at 85% -10%, rgb(var(--lux-accent-rgb) / 0.08), transparent 60%),
     radial-gradient(900px 500px at -10% 100%, rgb(var(--lux-accent-rgb) / 0.05), transparent 60%),
@@ -222,18 +222,21 @@
   gap: 1rem;
 }
 
-/* ---- onboarding screens ---- */
+/* ---- onboarding screens ----
+   Calibrated on the real mobile viewport (UI audit §2): strictly 100dvh with
+   the safe areas accounted for — the login never overflows, nothing to scroll
+   to reach the main action. */
 .onboarding-screen {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: 2rem 1rem 4rem;
+  padding: calc(1.25rem + env(safe-area-inset-top, 0px)) 1rem calc(1.25rem + env(safe-area-inset-bottom, 0px));
 }
 .onboarding-screen--wide .welcome-card { max-width: 760px; }
 .welcome-card {
   width: 100%;
   max-width: 460px;
-  padding: 3rem 2.5rem;
+  padding: 2.2rem 1.8rem;
   border-radius: 24px;
   background: var(--card-bg);
   border: var(--card-border);
@@ -248,7 +251,7 @@
 .auth-form {
   width: 100%;
   max-width: 480px;
-  padding: var(--card-padding);
+  padding: clamp(1.2rem, 3vw, var(--card-padding));
   background: var(--card-bg);
   border: var(--card-border);
   border-radius: var(--border-radius-card);
@@ -257,6 +260,17 @@
   display: grid;
   gap: 1rem;
 }
+@media (max-height: 880px) {
+  /* A short phone: the login keeps the action buttons within the first screen. */
+  .onboarding-screen { padding-top: calc(0.6rem + env(safe-area-inset-top, 0px)); padding-bottom: calc(0.6rem + env(safe-area-inset-bottom, 0px)); }
+  .auth-form { gap: 0.75rem; padding: 1.1rem 1.2rem; }
+  .auth-form .kars-form { gap: 0.75rem; }
+  .auth-form .kars-mode-choice { padding: 0.45rem 0.6rem; }
+  .welcome-card { padding: 1.4rem 1.2rem; gap: 0.75rem; }
+}
+/* The account mode, chosen once at signup (UI audit §2). */
+.kars-signup-mode { border: 0; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.kars-signup-mode legend { font-size: 0.8rem; font-weight: 800; padding: 0 0 0.3rem; color: var(--lux-text); }
 .standard-ui .serif { font-family: var(--lux-font); font-weight: 800; letter-spacing: 0.04em; }
 
 .spin { animation: kars-spin 1s linear infinite; }

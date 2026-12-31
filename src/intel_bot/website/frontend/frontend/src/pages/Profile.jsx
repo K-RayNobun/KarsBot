@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useOutletContext } from 'react-router-dom';
-import { HandCoins, Info, Languages, LogOut, MessageSquareText, Pencil, Trash2 } from 'lucide-react';
+import { HandCoins, Languages, LogOut, MessageSquareText, Pencil, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { api, errorMessage, notifyRefresh } from '../lib/api';
@@ -112,13 +112,11 @@ export default function Profile() {
   const navigate = useNavigate();
   const { colorMode, setColorMode, uiMode, setUiMode } = useOutletContext();
   const [tab, setTab] = useState('identity');
-  const [mode, setMode] = useState(null);
   const view = TABS.some((x) => x.key === tab) ? tab : 'identity';
   const profile = useApi(() => api.get('/profile', { silent: true }).then((r) => r.data), []);
   const isVisitor = Boolean(user?.isVisitor);
 
   useEffect(() => { refreshUser(); }, [refreshUser]);
-  useEffect(() => { if (profile.data?.settings) setMode(profile.data.settings.mode); }, [profile.data]);
   useRefreshListener(['profile', 'ads'], profile.reload);
 
   const changeLanguage = (lng) => {
@@ -129,18 +127,6 @@ export default function Profile() {
       if (cached) { cached.language = lng; localStorage.setItem('user', JSON.stringify(cached)); }
     } catch { /* ignore malformed cache */ }
     if (user && !user.isVisitor) api.patch('/me', { language: lng }, { silent: true }).catch(() => {});
-  };
-  const saveMode = async (next) => {
-    setMode(next);
-    const previous = mode;
-    try {
-      await api.put('/profile/mode', { mode: next }, { silent: true });
-      toast.success(next === 'PUBLIC' ? t('profile.mode_public_done') : t('profile.mode_personal_done'));
-      notifyRefresh('profile');
-    } catch (err) {
-      setMode(previous);
-      toast.error(errorMessage(err));
-    }
   };
   const toggleHub = async (key) => {
     try { await api.put('/hub/settings', { [key]: !profile.data.settings[key] }); profile.reload(); } catch (err) { toast.error(errorMessage(err)); }
@@ -163,22 +149,7 @@ export default function Profile() {
       {view === 'identity' && (
         <div className="kars-stack-page">
           <section className="lux-card kars-section"><ProfileFacts profile={p} me /></section>
-          {!isVisitor && (
-            <section className="lux-card kars-section" aria-labelledby="mode-title">
-              <h2 id="mode-title" className="chars-title">{t('profile.mode_title')}</h2>
-              <div className="kars-mode" role="radiogroup" aria-labelledby="mode-title">
-                <label className="kars-mode-choice">
-                  <input type="radio" name="profile-mode" checked={mode === 'PUBLIC'} onChange={() => saveMode('PUBLIC')} />
-                  <span><strong>{t('profile.mode_public')}</strong><span>{t('profile.mode_public_hint')}</span></span>
-                </label>
-                <label className="kars-mode-choice">
-                  <input type="radio" name="profile-mode" checked={mode === 'PERSONNEL'} onChange={() => saveMode('PERSONNEL')} />
-                  <span><strong>{t('profile.mode_personal')}</strong><span>{t('profile.mode_personal_hint')}</span></span>
-                </label>
-              </div>
-              <p className="kars-muted kars-hint"><Info size={14} aria-hidden="true" /> {t('profile.mode_exact')}</p>
-            </section>
-          )}
+          {/* Account mode: chosen once at signup, never changed here (UI audit §2). */}
           <nav className="kars-row kars-actions" aria-label={t('profile.links')}>
             <Link to="/myspace" className="lux-btn">{t('nav.myspace')}</Link>
             <Link to="/sales" className="lux-btn">{t('sub.see_sales')}</Link>

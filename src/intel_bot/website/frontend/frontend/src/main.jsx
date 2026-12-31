@@ -7,6 +7,7 @@ import './luxury.css';
 import './kars.css';
 import './hub.css';
 import './design.css';
+import './calibration.css';
 import { setupPwa } from './lib/pwa.js';
 
 setupPwa();

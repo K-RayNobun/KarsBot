@@ -8,6 +8,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth.jsx';
 import { useRefreshListener } from '../lib/hooks';
 import { statusLabel } from '../lib/format';
+import { calibrationIcon, useCalibration } from '../lib/calibration';
 import Modal from './Modal';
 
 /**
@@ -16,11 +17,11 @@ import Modal from './Modal';
  * thumb; on a wide screen the same five are the top tabs. One set of routes.
  */
 export const TABS = [
-  { to: '/hub', label: 'nav.hub', icon: LayoutGrid, areas: [/^\/(hub)?$/, /^\/car\//, /^\/membre\//] },
-  { to: '/activite', label: 'nav.activity', icon: Activity, areas: [/^\/(activite|sales|place)/] },
-  { to: '/publier', label: 'nav.publish', icon: Plus, center: true, areas: [/^\/publier/] },
-  { to: '/notifications', label: 'nav.notifications_tab', icon: Bell, areas: [/^\/notifications/] },
-  { to: '/profil', label: 'nav.profile', icon: User, areas: [/^\/(profil|myspace|inventory|faq|contact)/] },
+  { to: '/hub', label: 'nav.hub', cal: 'hub', icon: LayoutGrid, areas: [/^\/(hub)?$/, /^\/car\//, /^\/membre\//] },
+  { to: '/activite', label: 'nav.activity', cal: 'activity', icon: Activity, areas: [/^\/(activite|sales|place)/] },
+  { to: '/publier', label: 'nav.publish', cal: 'publish', icon: Plus, center: true, areas: [/^\/publier/] },
+  { to: '/notifications', label: 'nav.notifications_tab', cal: 'notifications', icon: Bell, areas: [/^\/notifications/] },
+  { to: '/profil', label: 'nav.profile', cal: 'profile', icon: User, areas: [/^\/(profil|myspace|inventory|faq|contact)/] },
 ];
 
 function activeTab(pathname) {
@@ -105,10 +106,12 @@ export function useUnreadCount() {
 
 function TabLinks({ unread, onNavigate }) {
   const { t } = useTranslation();
+  useCalibration(); // the calibration widget swaps the icon family live
   return (
     <>
       {TABS.map((tab) => {
         const Icon = tab.icon;
+        const CalIcon = tab.center ? null : calibrationIcon(tab.cal);
         const badge = tab.to === '/notifications' ? unread : 0;
         return (
           <NavLink
@@ -118,12 +121,12 @@ function TabLinks({ unread, onNavigate }) {
             onClick={onNavigate}
             className={({ isActive }) => `kars-tabbar-link ${tab.center ? 'kars-tabbar-link--center' : ''} ${isActive ? 'active' : ''}`}
             aria-label={badge ? t('nav.notifications', { count: badge }) : t(tab.label)}
+            title={t(tab.label)}
           >
             <span className={`kars-tabbar-icon ${tab.center ? 'kars-tabbar-plus' : ''}`}>
-              <Icon size={tab.center ? 26 : 22} aria-hidden="true" />
+              {CalIcon ? <CalIcon aria-hidden="true" /> : <Icon size={tab.center ? 26 : 23} strokeWidth={2.5} aria-hidden="true" />}
               {badge > 0 && <span className="kars-badge" aria-hidden="true">{badge > 99 ? '99+' : badge}</span>}
             </span>
-            {!tab.center && <span className="kars-tabbar-label">{t(tab.label)}</span>}
           </NavLink>
         );
       })}
