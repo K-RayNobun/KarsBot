@@ -2,14 +2,48 @@
 <html lang="fr">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0b0b0f" />
-    <meta name="description" content="Kars — Intel véhicules : la plateforme des démarcheurs automobiles au Cameroun. Annonces WhatsApp, recherches, promotions et alertes." />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23c9a45c'/%3E%3Cpath d='M12 28V12h3v7l7-7h4l-7 8 7 8h-4l-7-7v7z' fill='%230b0b0f'/%3E%3C/svg%3E" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Kars — Intel véhicules</title>
+    <meta name="description" content="Kars — Intel véhicules : la plateforme des démarcheurs automobiles au Cameroun. Annonces WhatsApp, recherches, promotions et alertes." />
+    <meta name="application-name" content="Kars" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Kars" />
+    <!-- The bar follows the theme: red in the red-and-white theme, charcoal in the dark one. -->
+    <meta name="theme-color" id="theme-color" content="#a31f1f" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)" href="/icons/splash-390x844.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)" href="/icons/splash-430x932.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3)" href="/icons/splash-375x812.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3)" href="/icons/splash-414x896.png" />
+    <style>
+      /* Boot screen: white, the mark centred, gone as soon as the app has rendered. */
+      html, body { margin: 0; background: #ffffff; }
+      #boot { position: fixed; inset: 0; display: grid; place-items: center; background: #ffffff; z-index: 2147483647; transition: opacity 220ms ease; }
+      #boot img { width: 84px; height: auto; animation: boot-in 420ms ease-out both; }
+      #boot.is-gone { opacity: 0; pointer-events: none; }
+      @keyframes boot-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+      @media (prefers-reduced-motion: reduce) { #boot img { animation: none; } #boot { transition: none; } }
+    </style>
   </head>
-  <body>
+  <body class="luxury-theme light-mode">
+    <script>
+      // The bar and the theme follow the chosen one (red and white by default, charcoal when chosen).
+      try {
+        if (localStorage.getItem('colorMode') === 'dark') {
+          document.getElementById('theme-color').content = '#121416';
+          document.body.classList.remove('light-mode');
+        }
+      } catch (e) {}
+    </script>
+    <div id="boot" aria-hidden="true"><img src="/brand/kars-mark.png" alt="" width="84" height="131" decoding="sync" /></div>
     <div id="root"></div>
+    <noscript>Kars a besoin de JavaScript pour fonctionner.</noscript>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

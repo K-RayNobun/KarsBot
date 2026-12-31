@@ -240,6 +240,14 @@ const fr = {
   'sync.retry_one': 'Réessayer',
   'sync.support_title': 'La connexion semble difficile',
   'sync.support_body': 'Une demande a été envoyée au support pour vérifier le problème et vous recontacter.',
+  'pwa.update': 'Une nouvelle version de Kars est disponible.',
+  'pwa.refresh': 'Actualiser',
+  'pwa.offline': 'Pas de connexion : vous lisez la dernière version chargée.',
+  'pwa.online': 'Connexion rétablie.',
+  'pwa.install': 'Installer l’application',
+  'pwa.install_hint': 'Une icône Kars sur votre écran d’accueil, qui s’ouvre comme une application.',
+  'pwa.install_done': 'Kars est installée sur cet appareil.',
+  'pwa.install_unavailable': 'L’installation est proposée par le navigateur après quelques visites.',
   'sync.support_next': 'En attendant, parcourez le Hub et publier vos voitures.',
 };
 
@@ -482,6 +490,14 @@ const en = {
   'sync.retry_one': 'Retry',
   'sync.support_title': 'The connection seems difficult',
   'sync.support_body': 'A request was sent to the support to check the problem and get back to you.',
+  'pwa.update': 'A new version of Kars is available.',
+  'pwa.refresh': 'Refresh',
+  'pwa.offline': 'No connection: you are reading the last loaded version.',
+  'pwa.online': 'Connection restored.',
+  'pwa.install': 'Install the app',
+  'pwa.install_hint': 'A Kars icon on your home screen that opens like an app.',
+  'pwa.install_done': 'Kars is installed on this device.',
+  'pwa.install_unavailable': 'The browser offers the installation after a few visits.',
   'sync.support_next': 'Meanwhile, browse the Hub and publish your cars.',
 };
 

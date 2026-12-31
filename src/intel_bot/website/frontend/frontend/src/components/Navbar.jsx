@@ -170,11 +170,7 @@ export default function Navbar({ onLogout }) {
       {/* Wide screens: the five destinations as top tabs. */}
       <nav className="lux-nav kars-nav-desktop" aria-label={t('nav.main')}>
         <Link to="/hub" className="lux-logo" aria-label={t('welcome.title')}>
-          <svg className="lux-logo-mark" viewBox="0 0 40 40" aria-hidden="true" focusable="false">
-            <rect width="40" height="40" rx="10" fill="var(--lux-accent)" />
-            <path d="M12 28V12h3v7l7-7h4l-7 8 7 8h-4l-7-7v7z" fill="var(--lux-bg)" />
-          </svg>
-          <span className="lux-logo-text serif">{t('welcome.title')}</span>
+          <img src="/brand/kars-logo.png" alt={t('welcome.title')} width="54" height="46" className="kars-logo-img" decoding="async" />
         </Link>
         <ul className="kars-nav-links">
           {TABS.map((tab) => {

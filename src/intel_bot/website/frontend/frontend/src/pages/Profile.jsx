@@ -11,6 +11,7 @@ import { EmptyState, ErrorState, Spinner } from '../components/Feedback';
 import Modal from '../components/Modal';
 import ProfileFacts from '../components/profile/ProfileFacts';
 import ProfileForm from '../components/myspace/ProfileForm';
+import InstallApp from '../components/profile/InstallApp';
 
 const TABS = [
   { key: 'identity', label: 'profile.tab.identity' },
@@ -191,6 +192,7 @@ export default function Profile() {
       {view === 'settings' && (
         <div className="kars-stack-page">
           <ProfileForm colorMode={colorMode} setColorMode={setColorMode} uiMode={uiMode} setUiMode={setUiMode} />
+          <InstallApp />
           {!isVisitor && p.settings && (
             <section className="lux-card kars-section" aria-labelledby="hub-settings-title">
               <h2 id="hub-settings-title" className="chars-title">{t('hub.settings')}</h2>

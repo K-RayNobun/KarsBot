@@ -28,12 +28,7 @@ export default function AuthSelector() {
   return (
     <div className="onboarding-screen">
       <div className="welcome-card">
-        <div className="welcome-icon" aria-hidden="true">
-          <svg viewBox="0 0 40 40" width="56" height="56" focusable="false">
-            <rect width="40" height="40" rx="10" fill="currentColor" />
-            <path d="M12 28V12h3v7l7-7h4l-7 8 7 8h-4l-7-7v7z" fill="var(--lux-bg)" />
-          </svg>
-        </div>
+        <img src="/brand/kars-mark.png" alt="" width="72" height="112" className="kars-welcome-logo" decoding="async" />
         <h1 className="serif kars-title">{t('welcome.title')}</h1>
         <p className="welcome-text">{t('welcome.subtitle')}</p>
 

@@ -15,8 +15,8 @@
   align-items: end;
   min-height: calc(64px + env(safe-area-inset-bottom, 0px));
   padding: 0 0.25rem calc(6px + env(safe-area-inset-bottom, 0px));
-  background: rgba(22, 25, 28, 0.96);
-  border-top: 1px solid var(--card-border-inner, rgba(255, 255, 255, 0.09));
+  background: var(--kars-bar);
+  border-top: 1px solid var(--card-border-inner);
   backdrop-filter: var(--backdrop-blur);
   -webkit-backdrop-filter: var(--backdrop-blur);
 }
@@ -40,6 +40,7 @@
 .kars-tabbar-icon .kars-badge { top: 4px; right: 2px; }
 /* "+ Publier": the centre slot, put forward, reached by the thumb. */
 .kars-tabbar-link--center { transform: translateY(-16px); color: var(--lux-accent-ink); font-size: 0.68rem; }
+.light-mode .kars-tabbar { box-shadow: 0 -1px 0 rgb(var(--lux-accent-rgb) / 0.08); }
 .kars-tabbar-plus {
   background: var(--lux-accent);
   border-radius: 999px;
@@ -93,7 +94,7 @@
   gap: 0.4rem;
   width: min(560px, 100%);
   padding: calc(0.5rem + env(safe-area-inset-top, 0px)) 0.6rem 0.6rem;
-  background: linear-gradient(180deg, rgba(14, 16, 18, 0.88) 60%, rgba(14, 16, 18, 0));
+  background: linear-gradient(180deg, var(--kars-top-grad) 60%, var(--kars-top-grad-end));
 }
 .kars-hub-top .kars-seg { flex: none; }
 /* Second row when the screen is narrow: the source and the closed deals. */
@@ -107,7 +108,7 @@
   padding: 0 0.7rem;
   border-radius: 999px;
   border: 1px solid var(--lux-border);
-  background: rgba(24, 28, 31, 0.9);
+  background: var(--kars-surface);
   color: var(--lux-text);
   font-size: 0.78rem;
   font-weight: 700;
@@ -116,7 +117,7 @@
 .kars-hub-chip--ok { color: var(--lux-success); }
 
 /* Segmented control (Swipe / Liste, Annonces / Demandes, source). */
-.kars-seg { display: inline-flex; padding: 3px; border-radius: 999px; border: 1px solid var(--lux-border); background: rgba(24, 28, 31, 0.9); }
+.kars-seg { display: inline-flex; padding: 3px; border-radius: 999px; border: 1px solid var(--lux-border); background: var(--kars-surface); }
 .kars-seg button {
   min-height: calc(var(--lux-touch) - 10px);
   padding: 0 0.8rem;
@@ -147,7 +148,7 @@
   inset: 0;
   background: linear-gradient(180deg, rgba(10, 12, 14, 0.62) 0%, rgba(10, 12, 14, 0) 28%, rgba(10, 12, 14, 0) 44%, rgba(11, 14, 16, 0.94) 100%);
 }
-.kars-card-placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: var(--lux-muted); background: radial-gradient(circle at 50% 35%, #2a2f34, #15181b); }
+.kars-card-placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: var(--lux-muted); background: var(--kars-placeholder-bg); }
 /* Temporal signatures (brief §6.3): amber halo on a flash sale, blue edge on a fresh demand. */
 .kars-card--flash::before { content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none; border: 3px solid var(--lux-warning); animation: kars-halo 2.2s ease-in-out infinite; }
 .kars-card--fresh-demand::before { content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none; border: 2px solid var(--lux-info); }
@@ -293,7 +294,7 @@ a.kars-card-author:hover { color: var(--lux-accent); text-decoration: none; }
 .kars-rail-author .kars-card-avatar--num { font-size: 0.7rem; }
 
 /* The evening recap, a card of the stream (brief §6.3). */
-.kars-recap { display: grid; align-content: center; justify-items: center; gap: 0.6rem; padding: 1.5rem; text-align: center; background: radial-gradient(circle at 50% 30%, #22282d, #14171a); }
+.kars-recap { display: grid; align-content: center; justify-items: center; gap: 0.6rem; padding: 1.5rem; text-align: center; background: var(--kars-recap-bg); }
 .kars-recap h2 { font-size: 1.6rem; }
 .kars-recap-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.6rem; width: 100%; max-width: 360px; }
 .kars-recap-cell { padding: 0.8rem; border-radius: var(--lux-radius); border: 1px solid var(--lux-border); background: rgba(255, 255, 255, 0.04); }
@@ -330,7 +331,7 @@ a.kars-card-author:hover { color: var(--lux-accent); text-decoration: none; }
 .kars-choice svg { color: var(--lux-accent); flex: none; }
 .kars-exchange-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; }
 .kars-exchange-tabs button { min-height: var(--lux-touch); border-radius: var(--lux-radius); border: 1px solid var(--lux-border); background: transparent; color: var(--lux-muted); font-weight: 700; }
-.kars-exchange-tabs button[aria-selected='true'] { border-color: var(--lux-accent); color: var(--lux-accent); background: rgba(47, 207, 114, 0.1); }
+.kars-exchange-tabs button[aria-selected='true'] { border-color: var(--lux-accent); color: var(--lux-accent); background: rgb(var(--lux-accent-rgb) / 0.1); }
 .kars-thread { display: grid; gap: 0.6rem; max-height: 40dvh; overflow: auto; }
 .kars-comment { padding: 0.6rem 0.8rem; border-radius: var(--lux-radius); border: 1px solid var(--lux-border); background: var(--card-bg); }
 .kars-comment p { margin-top: 0.2rem; }
@@ -361,7 +362,7 @@ a.kars-card-author:hover { color: var(--lux-accent); text-decoration: none; }
   padding: 0.7rem 0.7rem 0.7rem 1.1rem;
   border-radius: 999px;
   border: 1px solid var(--lux-border);
-  background: #1f2428;
+  background: var(--kars-surface);
   color: var(--lux-text);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
   animation: kars-rise 160ms ease-out;
@@ -395,7 +396,7 @@ a.kars-card-author:hover { color: var(--lux-accent); text-decoration: none; }
 .kars-fact .kars-fact-label { display: block; color: var(--lux-text); font-size: 0.85rem; font-weight: 600; line-height: 1.25; }
 .kars-mode { display: grid; gap: 0.6rem; }
 .kars-mode-choice { display: grid; grid-template-columns: auto 1fr; gap: 0.7rem; padding: 0.7rem 0.8rem; border-radius: var(--lux-radius); border: 1px solid var(--lux-border); cursor: pointer; }
-.kars-mode-choice:has(input:checked) { border-color: var(--lux-accent); background: rgba(47, 207, 114, 0.08); }
+.kars-mode-choice:has(input:checked) { border-color: var(--lux-accent); background: rgb(var(--lux-accent-rgb) / 0.08); }
 .kars-mode-choice input { width: 22px; height: 22px; margin: 0.2rem 0 0; accent-color: var(--lux-accent); }
 .kars-mode-choice strong { display: block; }
 .kars-mode-choice span { color: var(--lux-muted); font-size: 0.85rem; }
@@ -432,3 +433,9 @@ a.kars-card-author:hover { color: var(--lux-accent); text-decoration: none; }
   .kars-item > .lux-btn, .kars-item > a { justify-self: end; }
   .kars-item time { justify-self: end; }
 }
+
+/* ---- light shell: a shadow-free lift for the bar and the drawers, a red hairline on what is active ---- */
+.light-mode .kars-tabbar-link.active { color: var(--lux-accent); }
+.light-mode .kars-seg { box-shadow: 0 0 0 1px rgb(var(--lux-accent-rgb) / 0.04); }
+.light-mode .kars-hub-top { box-shadow: none; }
+.light-mode .kars-undo { border-color: rgb(var(--lux-accent-rgb) / 0.25); }

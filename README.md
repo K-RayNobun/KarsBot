@@ -111,6 +111,23 @@ Routes `/api/intel/hub/*` : `feed`, `stats`, `night`, `matches`, `promotions`, `
 `market/quotes`, `market/quote`, `cards`, `closed`, `recap`, `broadcast/preview|compose|undo`,
 `sales`, `subscription`, `prospects`.
 
+## Application installable (PWA)
+
+- Manifeste `manifest.webmanifest` : `display: standalone`, `start_url: /hub`, rouge de marque
+  `#a31f1f` sur blanc, 15 icônes (16 → 512 px, dont 4 `maskable`), raccourcis « Publier » et
+  « Notifications ». Toutes les icônes, l'écran de démarrage et les écrans de lancement iOS sont
+  des recadrages du logo d'origine (`scripts` du dépôt : `pwa_assets.py`).
+- Service worker `sw.js`, écrit au build par `build/pwa.js` : précache de la coquille (page,
+  manifeste, icônes, bundles hachés) ; bundles en cache d'abord ; navigation réseau d'abord puis
+  page en cache hors ligne ; l'API et le socket ne sont jamais mis en cache ; une nouvelle version
+  attend l'accord du membre (« Actualiser »), puis remplace le cache.
+- Thème rouge et blanc par défaut (`colorMode` light) ; le thème sombre reste disponible. Le rouge
+  `#a31f1f` sur blanc est à 7,6 : 1 (AAA) ; les textes secondaires à 7 : 1.
+- Mobile : zones tactiles de 48 px, `viewport-fit=cover`, champs à 16 px (pas de zoom de mise au
+  point), `touch-action: manipulation`, rebond de page désactivé ; transitions de 110–200 ms
+  respectant `prefers-reduced-motion`.
+- Vérification : `pwa_check.cjs` (manifeste, icônes, worker, précache, hors ligne, mise à jour).
+
 ## Sécurité
 
 - Mots de passe hachés (bcrypt), connexion limitée en débit, JWT 7 j (2 h visiteur), CORS par liste,

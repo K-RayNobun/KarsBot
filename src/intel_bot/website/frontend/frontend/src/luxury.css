@@ -5,14 +5,15 @@
 .luxury-theme {
   min-height: 100vh;
   background:
-    radial-gradient(1100px 600px at 85% -10%, rgba(47, 207, 114, 0.08), transparent 60%),
-    radial-gradient(900px 500px at -10% 100%, rgba(47, 207, 114, 0.05), transparent 60%),
+    radial-gradient(1100px 600px at 85% -10%, rgb(var(--lux-accent-rgb) / 0.08), transparent 60%),
+    radial-gradient(900px 500px at -10% 100%, rgb(var(--lux-accent-rgb) / 0.05), transparent 60%),
     var(--lux-bg);
   color: var(--lux-text);
 }
 .luxury-theme.light-mode {
   background:
-    radial-gradient(1000px 500px at 90% -10%, rgba(154, 122, 47, 0.12), transparent 60%),
+    radial-gradient(1000px 500px at 90% -10%, rgb(var(--lux-accent-rgb) / 0.07), transparent 60%),
+    radial-gradient(900px 500px at -10% 100%, rgb(var(--lux-accent-rgb) / 0.045), transparent 60%),
     var(--lux-bg);
 }
 
@@ -187,7 +188,7 @@
   outline: none;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
-.search-input:focus { border-color: var(--lux-accent); box-shadow: 0 0 0 4px rgba(47, 207, 114, 0.18); }
+.search-input:focus { border-color: var(--lux-accent); box-shadow: 0 0 0 4px rgb(var(--lux-accent-rgb) / 0.18); }
 .search-input::-webkit-search-cancel-button { filter: invert(0.6); }
 .advanced-btn {
   position: absolute;
