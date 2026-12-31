@@ -3,7 +3,7 @@ const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const intelController = require('../controllers/intel.controller');
 const authController = require('../controllers/auth.controller');
-const { getTierLimits, TIERS: TIER_NAMES } = require('../../../services/tierManager');
+const { getTierLimits, TIERS: TIER_NAMES, publicTierConfig } = require('../../../services/tierManager');
 const hubRoutes = require('./hub.routes');
 
 const heavy = rateLimit({ windowMs: 60 * 1000, max: parseInt(process.env.RATE_LIMIT_PER_MIN || '120', 10), standardHeaders: 'draft-7', legacyHeaders: false });
@@ -14,13 +14,14 @@ router.patch('/me', authController.updateMe);
 router.get('/me/stats', intelController.getMeStats);
 router.get('/tiers', async (_req, res) => {
     const out = {};
-    for (const tier of TIER_NAMES) out[tier] = await getTierLimits(tier);
+    // The exact delays are internal (brief §9.3): the outside never sees them.
+    for (const tier of TIER_NAMES) out[tier] = publicTierConfig(await getTierLimits(tier));
     res.json(out);
 });
 
 // WhatsApp link (through the Karnas adapter)
-router.post('/whatsapp/link', rateLimit({ windowMs: 60 * 1000, max: 5, standardHeaders: 'draft-7', legacyHeaders: false }), authController.linkWhatsApp);
-router.post('/whatsapp/link/qr', rateLimit({ windowMs: 60 * 1000, max: 5, standardHeaders: 'draft-7', legacyHeaders: false }), authController.linkWhatsAppQr);
+router.post('/whatsapp/link', rateLimit({ windowMs: 60 * 1000, max: parseInt(process.env.RATE_LIMIT_LINK_PER_MIN || '5', 10), standardHeaders: 'draft-7', legacyHeaders: false }), authController.linkWhatsApp);
+router.post('/whatsapp/link/qr', rateLimit({ windowMs: 60 * 1000, max: parseInt(process.env.RATE_LIMIT_LINK_PER_MIN || '5', 10), standardHeaders: 'draft-7', legacyHeaders: false }), authController.linkWhatsAppQr);
 router.get('/whatsapp/status', authController.whatsappStatus);
 router.post('/whatsapp/unlink', authController.unlinkWhatsApp);
 router.get('/whatsapp/groups', authController.getGroups);

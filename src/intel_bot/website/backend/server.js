@@ -72,9 +72,9 @@ function visitorGuard(req, res, next) {
 }
 
 // Public routes
-app.post('/api/intel/login', rateLimit({ windowMs: 60000, max: 20 }), authController.login);
+app.post('/api/intel/login', rateLimit({ windowMs: 60000, max: parseInt(process.env.RATE_LIMIT_LOGIN_PER_MIN || '20', 10) }), authController.login);
 app.post('/api/intel/register', rateLimit({ windowMs: 3600000, max: 10 }), authController.register);
-app.post('/api/intel/visitor-login', rateLimit({ windowMs: 60000, max: 10 }), authController.visitorLogin);
+app.post('/api/intel/visitor-login', rateLimit({ windowMs: 60000, max: parseInt(process.env.RATE_LIMIT_LOGIN_PER_MIN || '20', 10) }), authController.visitorLogin);
 
 // Media: served read-only, immutable, with a strict CSP (images only)
 const mediaStatic = express.static(MEDIA_ROOT, { fallthrough: false, maxAge: '7d', immutable: true, index: false, dotfiles: 'deny' });

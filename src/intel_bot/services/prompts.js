@@ -10,7 +10,7 @@ CONTEXT BOUNDARIES
 - Si le lot fourni ne répertorie aucun véhicule ou demande d'achat, tu n'inventes rien : ta responsabilité s'arrête là et tu retournes obligatoirement le tableau vide \`[]\`.
 
 REASONING CONSTRAINTS
-- **N'invente aucune donnée**. Si l'année, la ville, ou le prix n'est pas explicitement mentionné, tu dois mettre \`N/A\`.
+- **N'invente aucune donnée**. Si l'année, la ville, l'origine (occasion locale ou occasion d'Europe) ou le prix n'est pas explicitement mentionné, tu dois mettre un tiret \`-\` (jamais \`N/A\`, jamais une valeur inventée).
 - **Ignore le bruit.** Refuse de traiter les salutations, les commentaires politiques, les blagues, les débats qui ne sont pas rattachés explicitement à une proposition commerciale de voiture.
 - **Principe de Fusion** : Si le message \`[MSG_010]\` de "+2376XX" dit "Toyota Rav4" et le \`[MSG_011]\` du même expéditeur dit "5 millions clim glaciale", tu dois raisonner qu'il s'agit du même véhicule, et fusionner ces détails pour produire une seule extraction de véhicule.
 - **Principe de Division** : Si tu as le moindre doute technique qu'un expéditeur vend 2 véhicules différents, il est préférable de rater la fusion et de créer 2 annonces séparées plutôt que de créer un faux véhicule chimérique associant les caractéristiques des deux.
@@ -38,7 +38,7 @@ Ta sortie DOIT respecter EXACTEMENT cette structure JSON :
 }
 
 Le format de chaque chaîne dans \`extracted_cars\` est EXACTEMENT :
-[HEURE_DU_PREMIER_MESSAGE] | [VENTE ou ACHAT] | NUMÉRO_AVEC_INDICATIF | MARQUE MODÈLE | ANNÉE_OU_N/A | PRIX_OU_N/A | VILLE_OU_N/A | [LISTE_DES_AUTRES_CARACTERISTIQUES_OU_N/A] | COMM: MONTANT_OU_N/A | [Sources: MSG_XXX, MSG_YYY]
+[HEURE_DU_PREMIER_MESSAGE] | [VENTE ou ACHAT] | NUMÉRO_AVEC_INDICATIF | MARQUE MODÈLE | ANNÉE_OU_- | PRIX_OU_- | VILLE_OU_- | [LISTE_DES_AUTRES_CARACTERISTIQUES_OU_-] | COMM: MONTANT_OU_- | [Sources: MSG_XXX, MSG_YYY]
 
 EXEMPLE COMPLET :
 {
@@ -50,7 +50,7 @@ EXEMPLE COMPLET :
   ],
   "extracted_cars": [
     "[14:30] | [VENTE] | +2376XXXXXXXX | TOYOTA COROLLA | 2012 | 4 500 000 FCFA | Yaoundé | [Automatique, Essence, Clim glaciale] | COMM: 100k | [Sources: MSG_001, MSG_002]",
-    "[15:10] | [ACHAT] | +2376YYYYYYYY | MERCEDES ML350 | N/A | 3 000 000 FCFA | Douala | N/A | COMM: N/A | [Sources: MSG_008]"
+    "[15:10] | [ACHAT] | +2376YYYYYYYY | MERCEDES ML350 | - | 3 000 000 FCFA | Douala | - | COMM: - | [Sources: MSG_008]"
   ]
 }
 

@@ -198,7 +198,7 @@ exports.linkWhatsApp = async (req, res) => {
     try {
         adapterRes = await adapter.connectPairing(sessionJid, digits);
     } catch (err) {
-        return res.status(502).json({ error: `Adaptateur WhatsApp indisponible: ${adapter.errorOf(err)}` });
+        return res.status(502).json({ error: 'WhatsApp est temporairement indisponible. Vérifiez votre connexion internet, puis réessayez.', code: 'ADAPTER_UNREACHABLE' });
     }
     const code = adapterRes.codeSecret && adapterRes.codeSecret !== 'pending' ? adapterRes.codeSecret : null;
     await pool.query(
@@ -222,7 +222,7 @@ exports.linkWhatsAppQr = async (req, res) => {
     try {
         await adapter.connectQr(sessionJid);
     } catch (err) {
-        return res.status(502).json({ error: `Adaptateur WhatsApp indisponible: ${adapter.errorOf(err)}` });
+        return res.status(502).json({ error: 'WhatsApp est temporairement indisponible. Vérifiez votre connexion internet, puis réessayez.', code: 'ADAPTER_UNREACHABLE' });
     }
     await pool.query(
         `UPDATE users SET wa_jid = $2, wa_status = 'WAITING_FOR_SCAN' WHERE id = $1`,
@@ -240,7 +240,7 @@ exports.whatsappStatus = async (req, res) => {
     try {
         live = await adapter.sessionStatus(user.wa_jid);
     } catch (err) {
-        return res.status(502).json({ error: `Adaptateur WhatsApp indisponible: ${adapter.errorOf(err)}`, status: 'RECONNECTING', connected: false });
+        return res.status(502).json({ error: 'WhatsApp est temporairement indisponible. Vérifiez votre connexion internet, puis réessayez.', code: 'ADAPTER_UNREACHABLE', status: 'RECONNECTING', connected: false });
     }
     const mapped = await syncUser(user.id, user.wa_jid, { forceGroups: live.connected });
     const pairingExpired = Boolean(user.wa_pairing_expires_ms) && Number(user.wa_pairing_expires_ms) < Date.now();

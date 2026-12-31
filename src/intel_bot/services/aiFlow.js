@@ -65,6 +65,8 @@ async function runAIFlow({ limit = 40 } = {}) {
                 media_ids: Array.isArray(m.media_ids) ? m.media_ids : JSON.parse(m.media_ids || '[]'),
             }));
             extracted = (await extractCarData(formatted)) || [];
+            const { filterBlocked } = require('./trust');
+            extracted = await filterBlocked(extracted);
             const saved = await saveFormulatedMessages(extracted, unique, ownerId, (car) => matchNewCar(car, ownerId));
             if (saved.length) await recordExtractions(saved, ownerId).catch((err) => console.error(`❌ [activity] ${err.message}`));
             // Marked processed only after persistence succeeded: a crash
@@ -88,9 +90,11 @@ async function recordExtractions(cars, ownerId) {
     const owner = (await pool.query('SELECT id, full_name, identifier, activity_visible FROM users WHERE id = $1', [ownerId])).rows[0];
     for (const car of cars) {
         if (car.type === 'VENTE') {
-            const quote = await attachQuote(car).catch(() => null);
-            if (quote && quote.opportunity) {
-                await recordActivity({ type: 'OPPORTUNITY_DETECTED', user: owner, carId: car.id, scope: 'collective', payload: { model: car.model, delta_pct: quote.delta_pct }, emit: false }).catch(() => {});
+            const opportunity = await attachQuote(car).catch(() => null);
+            if (opportunity) {
+                const row = (await pool.query('SELECT cote_median FROM cars WHERE id = $1', [car.id])).rows[0];
+                const delta = row && row.cote_median ? Math.round(((Number(car.price) - Number(row.cote_median)) / Number(row.cote_median)) * 100) : null;
+                await recordActivity({ type: 'OPPORTUNITY_DETECTED', user: owner, carId: car.id, scope: 'collective', payload: { model: car.model, delta_pct: delta }, emit: false }).catch(() => {});
             }
         }
         await recordActivity({

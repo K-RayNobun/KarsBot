@@ -7,6 +7,7 @@ const { computeQuotes } = require('./marketQuotes');
 const { runHubPromotionPass } = require('./hubPromotion');
 const { runDailyDigest, DIGEST_HOUR } = require('./digest');
 const { pruneActivity } = require('./activity');
+const { runTrialReminders } = require('./trialReminders');
 const { acquireLock, releaseLock } = require('../../shared/database/main_db');
 
 const timers = [];
@@ -36,6 +37,7 @@ function startJobs() {
     every('quotes', 15 * 60000, computeQuotes);
     every('promotion', 60 * 60000, runHubPromotionPass);
     every('prune', 24 * 3600000, pruneActivity);
+    every('trialReminders', 6 * 3600000, runTrialReminders);
     // The digest is hourly-checked and sends once a day, at DIGEST_HOUR.
     let lastDigestDay = null;
     const t = setInterval(async () => {

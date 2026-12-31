@@ -1,6 +1,6 @@
 const { pool, getReadyPool, placeholders, parsePrice, generateTextHash } = require('../../../../shared/database/main_db');
 const { recordActivity } = require('../../../services/activity');
-const { listingBadges, QUOTE_MIN_SAMPLE, OPPORTUNITY_PCT, BADGE_FLAGS } = require('../../../services/marketQuotes');
+const { listingBadges, QUOTE_MIN_QUALIFIED, OPPORTUNITY_PCT, BADGE_FLAGS } = require('../../../services/marketQuotes');
 const { resolveQuery } = require('../../../services/search');
 const { getUserTierConfig, checkPostDayLimit } = require('../../../services/tierManager');
 const { matchNewCar, matchNewPost, createNotification } = require('../../../services/matching');
@@ -17,6 +17,16 @@ function visibility(req) {
     return { where: `c.source_user_id = $1`, params: [req.user.userId] };
 }
 
+/** Public accounts share their own listings with the community. */
+const PUBLIC_MANUAL = `(c.sender_jid = 'MANUAL_ENTRY' AND c.source_user_id IN (SELECT id FROM users WHERE share_consent = TRUE AND is_visitor = FALSE))`;
+
+/** A listing is readable when it is mine, or a public account's own listing. */
+function detailVisibility(req) {
+    const vis = visibility(req);
+    if (req.user.visitor) return vis;
+    return { where: `(c.source_user_id = $1 OR ${PUBLIC_MANUAL})`, params: [req.user.userId] };
+}
+
 async function canSeeContact(req, car) {
     if (car.source_user_id === req.user.userId) return true;
     const config = await getUserTierConfig(req.user.tier);
@@ -25,10 +35,18 @@ async function canSeeContact(req, car) {
 
 const { MEDIA_LATERAL, withMediaUrls, parseIntParam } = require('./_shared');
 
+/** Others who saw the same listing before me: only real, dated views count. */
+async function earlyViewers(req, car) {
+    if (req.user.visitor || !car.content_hash) return 0;
+    await pool.query('INSERT INTO ad_views (user_id, content_key) VALUES ($1, $2) ON CONFLICT DO NOTHING', [req.user.userId, car.content_hash]);
+    const r = await pool.query('SELECT COUNT(DISTINCT user_id)::int AS n FROM ad_views WHERE content_key = $1 AND user_id <> $2', [car.content_hash, req.user.userId]);
+    return r.rows[0].n;
+}
+
 // ------------------------------------------------------------------ listings
 
 function present(row) {
-    return { ...withMediaUrls(row), badges: listingBadges(row), quote: row.cote_median && Number(row.cote_sample) >= QUOTE_MIN_SAMPLE
+    return { ...withMediaUrls(row), badges: listingBadges(row), quote: row.cote_median && Number(row.cote_sample) >= QUOTE_MIN_QUALIFIED
         ? { low: row.cote_low, median: row.cote_median, high: row.cote_high, sample: row.cote_sample } : null };
 }
 
@@ -40,7 +58,7 @@ async function actor(userId) {
 exports.getAds = async (req, res) => {
     const vis = visibility(req);
     let resolved = null;
-    const conditions = [vis.where];
+    const conditions = [vis.where, 'c.hidden_at IS NULL'];
     const params = [...vis.params];
 
     const { type, q, city, brand, minPrice, maxPrice, minYear, maxYear, sort = 'recent', badge } = req.query;
@@ -65,7 +83,7 @@ exports.getAds = async (req, res) => {
         if (resolved.priceMax && minPrice == null) { params.push(resolved.priceMax); conditions.push(`c.price <= $${params.length}`); }
     }
     // Gallery badges that SQL can express (the rest is computed per row).
-    if (badge === 'opportunity') conditions.push(`c.cote_median IS NOT NULL AND c.cote_sample >= ${QUOTE_MIN_SAMPLE} AND c.price <= c.cote_median * ${(1 - OPPORTUNITY_PCT / 100).toFixed(2)}`);
+    if (badge === 'opportunity') conditions.push(`c.cote_median IS NOT NULL AND c.cote_sample >= ${QUOTE_MIN_QUALIFIED} AND c.hidden_at IS NULL AND c.price <= c.cote_median * ${(1 - OPPORTUNITY_PCT / 100).toFixed(2)}`);
     if (badge === 'flash') conditions.push(`c.flash_until > NOW()`);
     if (badge === 'urgent') conditions.push(`c.urgent_until > NOW()`);
     if (badge === 'new') conditions.push(`c.type = 'VENTE' AND c.created_at >= NOW() - INTERVAL '120 minutes'`);
@@ -112,7 +130,7 @@ exports.getAdFacets = async (req, res) => {
 };
 
 exports.getAdById = async (req, res) => {
-    const vis = visibility(req);
+    const vis = detailVisibility(req);
     const result = await pool.query(
         `SELECT c.*, ${BADGE_FLAGS}, g.subject AS group_name, med.urls FROM cars c
          LEFT JOIN whatsapp_groups g ON g.id = c.group_id
@@ -122,6 +140,8 @@ exports.getAdById = async (req, res) => {
     );
     const car = result.rows[0];
     if (!car) return res.status(404).json({ error: 'Annonce introuvable' });
+    // A listing hidden after several reports stays readable to its owner only.
+    if (car.hidden_at && !(car.sender_jid === 'MANUAL_ENTRY' && car.source_user_id === req.user.userId)) return res.status(404).json({ error: 'Annonce introuvable' });
 
     const contactVisible = await canSeeContact(req, car);
     const rawMessages = [];
@@ -136,9 +156,13 @@ exports.getAdById = async (req, res) => {
         contact_visible: contactVisible,
         phone: contactVisible ? car.phone : null,
         sender_jid: contactVisible ? car.sender_jid : null,
+        // The number a WhatsApp answer goes to: the ad's own contact, else its sender.
+        reply_to: car.phone || (car.sender_jid !== 'MANUAL_ENTRY' ? car.sender_jid : null),
+        early_viewers: await earlyViewers(req, car),
         source_messages: rawMessages,
         lead_status: lead.rows[0]?.status || 'NEW',
         is_mine: car.source_user_id === req.user.userId,
+        hidden: Boolean(car.hidden_at),
     });
 };
 
@@ -191,7 +215,9 @@ exports.registerManualAd = async (req, res) => {
     }
 
     const priceNumeric = parsePrice(price) || 0;
-    const priceText = priceNumeric ? `${priceNumeric.toLocaleString('fr-FR')} FCFA` : String(price || 'N/A');
+    const priceText = priceNumeric ? `${priceNumeric.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} FCFA` : String(price || '—');
+    // The origin is the member's own statement (O.C local, O.E from Europe); anything else stays unknown.
+    const origin = condition === 'O.C' ? 'LOCAL' : condition === 'O.E' ? 'IMPORT' : null;
     const parts = [fuel && `Carburant: ${fuel}`, transmission && `Boîte: ${transmission}`, characteristics].filter(Boolean).join(' | ');
     const user = await pool.query('SELECT wa_jid, phone_number FROM users WHERE id = $1', [req.user.userId]);
     const u = user.rows[0];
@@ -202,12 +228,12 @@ exports.registerManualAd = async (req, res) => {
         await client.query('BEGIN');
         const result = await client.query(
             `INSERT INTO cars (type, model, brand, year, price, price_text, city, characteristics, condition, user_id, source_user_id,
-                               sender_jid, phone, is_direct, is_sold, content_hash)
-             VALUES ('VENTE', $1, $2, $3, $4, $5, $6, $7, $8, $9, $9, 'MANUAL_ENTRY', $10, TRUE, FALSE, $11)
+                               sender_jid, phone, is_direct, is_sold, content_hash, origin)
+             VALUES ('VENTE', $1, $2, $3, $4, $5, $6, $7, $8, $9, $9, 'MANUAL_ENTRY', $10, TRUE, FALSE, $11, $12)
              ON CONFLICT DO NOTHING RETURNING *, (created_at >= NOW() - INTERVAL '120 minutes') AS is_new`,
             [cleanModel.toUpperCase(), cleanModel.trim().split(/\s+/)[0].toUpperCase(), year ? String(year) : null, priceNumeric, priceText,
-             city || null, parts || null, condition || 'O.C', req.user.userId, contact,
-             generateTextHash(`VENTE|${cleanModel.toUpperCase()}|MANUAL`)]
+             city || null, parts || null, condition || null, req.user.userId, contact,
+             generateTextHash(`VENTE|${cleanModel.toUpperCase()}|MANUAL`), origin]
         );
         const car = result.rows[0];
         if (!car) { await client.query('ROLLBACK'); return res.status(409).json({ error: 'Ce véhicule est déjà dans votre stock.' }); }
@@ -236,7 +262,7 @@ exports.exportAds = async (req, res) => {
     const vis = visibility(req);
     const rows = await pool.query(
         `SELECT c.id, c.type, c.model, c.brand, c.year, c.price, c.city, c.condition, c.is_sold, c.created_at
-         FROM cars c WHERE ${vis.where} ORDER BY c.created_at DESC LIMIT 5000`, vis.params
+         FROM cars c WHERE ${vis.where} AND c.hidden_at IS NULL ORDER BY c.created_at DESC LIMIT 5000`, vis.params
     );
     const escape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const head = ['id', 'type', 'modele', 'marque', 'annee', 'prix_fcfa', 'ville', 'etat', 'vendu', 'cree_le'];
@@ -618,7 +644,7 @@ exports.getMeStats = async (req, res) => {
     const posts = await pool.query('SELECT COUNT(*)::int AS c FROM platform_posts WHERE user_id = $1 AND status = \'ACTIVE\'', [me]);
     const unprocessed = await pool.query('SELECT COUNT(*)::int AS c FROM raw_messages WHERE source_user_id = $1 AND processed = FALSE', [me]);
     const opportunities = await pool.query(
-        `SELECT COUNT(*)::int AS c FROM cars c WHERE c.source_user_id = $1 AND c.type = 'VENTE' AND c.is_sold = FALSE AND c.cote_median IS NOT NULL AND c.cote_sample >= ${QUOTE_MIN_SAMPLE} AND c.price <= c.cote_median * ${(1 - OPPORTUNITY_PCT / 100).toFixed(2)}`, [me]);
+        `SELECT COUNT(*)::int AS c FROM cars c WHERE c.source_user_id = $1 AND c.type = 'VENTE' AND c.is_sold = FALSE AND c.cote_median IS NOT NULL AND c.cote_sample >= ${QUOTE_MIN_QUALIFIED} AND c.hidden_at IS NULL AND c.price <= c.cote_median * ${(1 - OPPORTUNITY_PCT / 100).toFixed(2)}`, [me]);
     const flash = await pool.query(
         `SELECT COUNT(*)::int AS c FROM cars c WHERE c.source_user_id = $1 AND (c.flash_until > NOW() OR c.urgent_until > NOW())`, [me]);
     res.json({ cars: cars.rows[0].c, demands: demands.rows[0].c, proposals: proposals.rows[0].c, unread: parseInt(unread.rows[0].c, 10), wanted: wanted.rows[0].c, posts: posts.rows[0].c, unprocessed: unprocessed.rows[0].c, opportunities: opportunities.rows[0].c, flash: flash.rows[0].c });

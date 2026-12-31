@@ -21,10 +21,10 @@ function formatCarFeed(cars) {
     if (!cars || cars.length === 0) return 'Aucun résultat trouvé pour le moment.';
     return cars.map((car) =>
         `📌 *${car.type === 'ACHAT' ? 'DEMANDE' : 'VENTE'} #${car.id}*\n` +
-        `🚘 Modèle: ${car.model} (${car.year || 'N/A'})\n` +
+        `🚘 Modèle: ${car.model} (${car.year || '—'})\n` +
         `💰 Prix: ${car.price_text}\n` +
-        `📍 Ville: ${car.city || 'N/A'}\n` +
-        `📞 Contact: ${car.phone || car.sender_jid || 'N/A'}\n` +
+        `📍 Ville: ${car.city || '—'}\n` +
+        `📞 Contact: ${car.phone || car.sender_jid || '—'}\n` +
         '-----------------------------------------'
     ).join('\n\n');
 }
@@ -351,9 +351,9 @@ async function handleOwnerCommand(user, text) {
             await reply(user,
                 `📋 *DÉTAILS #${car.id}*\n` +
                 `🚘: ${car.type === 'ACHAT' ? 'RECHERCHE' : 'VENTE'} | ${car.model}\n` +
-                `Année: ${car.year || 'N/A'} | ${car.characteristics || 'N/A'}\n` +
-                `💰: ${car.price_text}\n📍: ${car.city || 'N/A'}\n` +
-                `📞: ${own ? (car.phone || car.sender_jid || 'N/A') : 'via la plateforme'}\n` +
+                `Année: ${car.year || '—'} | ${car.characteristics || '—'}\n` +
+                `💰: ${car.price_text}\n📍: ${car.city || '—'}\n` +
+                `📞: ${own ? (car.phone || car.sender_jid || '—') : 'via la plateforme'}\n` +
                 `📊: ${car.is_sold ? 'VENDU' : 'DISPONIBLE'}`);
             return true;
         }

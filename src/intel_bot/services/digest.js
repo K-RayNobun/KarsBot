@@ -30,7 +30,7 @@ async function buildDigest(userId, tierConfig) {
     const opportunities = await pool.query(
         `SELECT c.model, c.price_text FROM cars c
          WHERE c.source_user_id = $1 AND c.type = 'VENTE' AND c.is_sold = FALSE AND c.cote_median IS NOT NULL
-           AND c.cote_sample >= 10 AND c.price <= c.cote_median * 0.92 AND c.created_at >= NOW() - (${nightHours} * INTERVAL '1 hour')
+           AND c.cote_sample >= 5 AND c.hidden_at IS NULL AND c.price <= c.cote_median * 0.92 AND c.created_at >= NOW() - (${nightHours} * INTERVAL '1 hour')
          ORDER BY c.created_at DESC LIMIT 3`, [userId]
     );
     const proposals = await pool.query(

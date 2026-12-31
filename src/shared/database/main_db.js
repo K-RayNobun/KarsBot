@@ -534,6 +534,120 @@ const MIGRATIONS = [
             CREATE UNIQUE INDEX IF NOT EXISTS user_selected_groups_uidx ON user_selected_groups (user_id, group_id);
         `,
     },
+    {
+        name: '2026_03_uiux_cahier',
+        sql: `
+            -- UI/UX brief (December 2026).
+            -- Reports from several distinct accounts hide a listing from every feed.
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS hidden_at TIMESTAMP;
+            -- "Vérifié" is reserved to inspected car parks: nothing sets it today,
+            -- so the badge is never shown for an individual.
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS park_verified BOOLEAN NOT NULL DEFAULT FALSE;
+            -- Origin of a listing (LOCAL second-hand / IMPORT from Europe) in its
+            -- own column. Only a member's own choice is trusted: extracted rows
+            -- keep no origin until the source message states it.
+            ALTER TABLE cars ADD COLUMN IF NOT EXISTS origin VARCHAR(10);
+            UPDATE cars SET origin = CASE condition WHEN 'O.C' THEN 'LOCAL' WHEN 'O.E' THEN 'IMPORT' ELSE NULL END
+             WHERE sender_jid = 'MANUAL_ENTRY';
+
+            -- One comment thread per listing content: every account that holds a
+            -- copy of the same ad reads and writes the same thread.
+            CREATE TABLE IF NOT EXISTS car_comments (
+                id SERIAL PRIMARY KEY,
+                content_key TEXT NOT NULL,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                body TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                hidden_at TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_car_comments_content ON car_comments (content_key, created_at);
+
+            CREATE TABLE IF NOT EXISTS favorites (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                car_id INTEGER NOT NULL REFERENCES cars(id) ON DELETE CASCADE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (user_id, car_id)
+            );
+
+            -- Reports: one active report per account and per listing content.
+            CREATE TABLE IF NOT EXISTS reports (
+                id SERIAL PRIMARY KEY,
+                reporter_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                car_id INTEGER REFERENCES cars(id) ON DELETE SET NULL,
+                content_key TEXT NOT NULL,
+                sender_digits TEXT,
+                owner_user_id INTEGER,
+                reason VARCHAR(20) NOT NULL CHECK (reason IN ('WRONG_INFO', 'UNAVAILABLE', 'SUSPICIOUS')),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                cancelled_at TIMESTAMP,
+                UNIQUE (reporter_user_id, content_key)
+            );
+            CREATE INDEX IF NOT EXISTS idx_reports_content ON reports (content_key) WHERE cancelled_at IS NULL;
+
+            -- A sender blocked after several confirmed reports: nothing new from
+            -- this number is listed any more, its listings are hidden.
+            CREATE TABLE IF NOT EXISTS blocked_senders (
+                jid_digits TEXT PRIMARY KEY,
+                reason TEXT,
+                blocked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS message_templates (
+                id SERIAL PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                body TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            -- Memory of the WhatsApp replies about a listing: the 3-minute
+            -- anti-spam window and the contextual reminder both read it.
+            CREATE TABLE IF NOT EXISTS message_replies (
+                id SERIAL PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                car_id INTEGER REFERENCES cars(id) ON DELETE SET NULL,
+                content_key TEXT,
+                jid TEXT NOT NULL,
+                text TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_replies_user ON message_replies (user_id, created_at DESC);
+
+            -- Who saw a listing first: lets the UI say, once a demand is no
+            -- longer delayed, that others already saw it.
+            CREATE TABLE IF NOT EXISTS ad_views (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                content_key TEXT NOT NULL,
+                first_viewed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (user_id, content_key)
+            );
+
+            CREATE TABLE IF NOT EXISTS support_requests (
+                id SERIAL PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                kind VARCHAR(20) NOT NULL,
+                context JSONB NOT NULL DEFAULT '{}',
+                status VARCHAR(20) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'IN_PROGRESS', 'CLOSED')),
+                answer TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            ALTER TABLE user_tier_limits ADD COLUMN IF NOT EXISTS message_templates INTEGER;
+
+            -- A send the member chose to schedule is shown in his history; the
+            -- paced sends of an immediate diffusion stay invisible (§9.2).
+            ALTER TABLE outbound_queue ADD COLUMN IF NOT EXISTS is_scheduled BOOLEAN NOT NULL DEFAULT FALSE;
+
+            -- Market quotes now follow the 15 / 5 rule: per model, per reference
+            -- year (± 2 years) and per explicit origin.
+            ALTER TABLE market_quotes ADD COLUMN IF NOT EXISTS origin VARCHAR(10) NOT NULL DEFAULT '';
+            ALTER TABLE market_quotes ADD COLUMN IF NOT EXISTS model_total INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE market_quotes DROP CONSTRAINT IF EXISTS market_quotes_brand_model_year_city_key;
+            CREATE UNIQUE INDEX IF NOT EXISTS market_quotes_uidx ON market_quotes (brand, model, year, origin);
+        `,
+    },
 ];
 
 function placeholders(count, offset) {
@@ -570,27 +684,28 @@ async function runMigrations(client) {
 // Tier limits are seeded after the migrations (the hub columns exist then).
 // Existing tiers keep their values; missing values get the documented ones.
 const TIERS_SEED = [
-    ['OBSERVER', 0, 3, 1, 180, 0, false, 1, 'none', 1440, 0, 0],
-    ['ASSOCIATE', 10, 10, 2, 60, 3, false, 3, 'own', 360, 2, 5],
-    ['BROKER', 30, 50, 5, 30, 10, false, 15, 'own', 60, 5, 8],
-    ['PREMIUM', 100, 200, 15, 0, 30, false, 30, 'global', 0, 10, 12],
-    ['SYNDICATE', null, 200, 5, 0, null, true, 30, 'global', 0, null, null],
+    ['OBSERVER', 0, 3, 1, 180, 0, false, 1, 'none', 1440, 0, 0, 1],
+    ['ASSOCIATE', 10, 10, 2, 60, 3, false, 3, 'own', 360, 2, 5, 3],
+    ['BROKER', 30, 50, 5, 30, 10, false, 15, 'own', 60, 5, 8, 5],
+    ['PREMIUM', 100, 200, 15, 0, 30, false, 30, 'global', 0, 10, 12, 5],
+    ['SYNDICATE', null, 200, 5, 0, null, true, 30, 'global', 0, null, null, null],
 ];
 
 async function seedTiers(client) {
     for (const row of TIERS_SEED) {
         await client.query(
-            `INSERT INTO user_tier_limits (tier, max_stock, max_check_week, max_alert_slots, alert_delay_minutes, max_post_day, groupe_dynamic, demande_history_days, details_scope, demand_delay_minutes, hub_cars, max_groups)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (tier) DO NOTHING`, row
+            `INSERT INTO user_tier_limits (tier, max_stock, max_check_week, max_alert_slots, alert_delay_minutes, max_post_day, groupe_dynamic, demande_history_days, details_scope, demand_delay_minutes, hub_cars, max_groups, message_templates)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) ON CONFLICT (tier) DO NOTHING`, row
         );
         // An older deployment already had the tier: only its missing hub values are filled.
         await client.query(
             `UPDATE user_tier_limits SET
                 demand_delay_minutes = COALESCE(demand_delay_minutes, $2::int),
                 hub_cars = COALESCE(hub_cars, $3::int),
-                max_groups = COALESCE(max_groups, $4::int, 5)
+                max_groups = COALESCE(max_groups, $4::int, 5),
+                message_templates = COALESCE(message_templates, $5::int)
              WHERE tier = $1::text`,
-            [row[0], row[9], row[10], row[11]]
+            [row[0], row[9], row[10], row[11], row[12]]
         );
     }
 }
@@ -774,14 +889,32 @@ function parseCarLine(line) {
         phone: parts[2],
         model: model.toUpperCase(),
         brand: (model.trim().split(/\s+/)[0] || '').toUpperCase(),
-        year: parts[4] && /^\d{4}$/.test(parts[4]) ? parts[4] : (parts[4] || null),
-        price_text: parts[5],
-        city: parts[6],
-        characteristics: parts[7],
-        commission: (parts[8] || '').replace(/^COMM:\s*/i, ''),
+        year: cleanValue(parts[4]),
+        price_text: cleanValue(parts[5]) || '—',
+        city: cleanValue(parts[6]),
+        characteristics: cleanValue(parts[7]),
+        commission: cleanValue((parts[8] || '').replace(/^COMM:\s*/i, '')),
         sources,
         raw_line: line,
     };
+}
+
+/** A missing value is stored as NULL, never as a placeholder text. */
+function cleanValue(value) {
+    const v = String(value ?? '').trim();
+    if (!v || v === '—' || v === '-' || v === 'N/A' || v === 'n/a' || v === 'NA') return null;
+    return v;
+}
+
+/** The origin an ad states explicitly, or null when it says nothing. */
+const ORIGIN_RULES = [
+    ['IMPORT', /\b(?:import(?:e[e]?s?|ation|ing)?|d[ée]barqu[ée]e?s?|d[ée]barquement|europe|allemagne|belgique|ven(?:an|ie)nt d[ue]s?\s+(?:d[ée]s?\s+)?(?:europe|allemagne|belgique))\b/i],
+    ['LOCAL', /\b(?:seconde[- ]main|second(?:e)?[- ]main|local(?:e)?s?|d[ée]j[àa]\s+immatricul[ée]e?s?|plaqu[ée]e?s?\s+(?:au\s+)?(?:cameroun|localement))\b/i],
+];
+function detectOrigin(text) {
+    const normalized = String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    for (const [origin, pattern] of ORIGIN_RULES) if (pattern.test(normalized)) return origin;
+    return null;
 }
 
 /**
@@ -803,6 +936,9 @@ async function saveFormulatedMessages(extractedCars, rawMessages, userId, matchC
         const contentHash = generateTextHash(`${parsed.type}|${parsed.model}|${parsed.year}|${parsed.price_text}|${parsed.city}`);
         const mediaIds = [...new Set(sourceRows.flatMap((m) => (Array.isArray(m.media_ids) ? m.media_ids : JSON.parse(m.media_ids || '[]'))))];
         const phone = parsed.phone.replace(/[^0-9+]/g, '') || sourceRows[0]?.sender || null;
+        // The origin is written only when the source message states it; a
+        // default origin would feed the market quotes with invented data.
+        const origin = detectOrigin(sourceRows.map((m) => m.text_content).join('\n'));
 
         // Same content already listed for this owner: a repost of the same ad
         // (or the same message delivered twice) must not duplicate the row.
@@ -815,17 +951,17 @@ async function saveFormulatedMessages(extractedCars, rawMessages, userId, matchC
         const result = await pool.query(
             `INSERT INTO cars
                 (type, model, brand, year, price, price_text, city, characteristics, commission, condition,
-                 user_id, source_user_id, sender_jid, phone, group_id, raw_message_ids, media_ids, content_hash, is_direct, is_sold)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12, $13, $14, $15, $16, $17, FALSE, FALSE)
+                 user_id, source_user_id, sender_jid, phone, group_id, raw_message_ids, media_ids, content_hash, is_direct, is_sold, origin)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12, $13, $14, $15, $16, $17, FALSE, FALSE, $18)
              RETURNING *`,
             [
                 parsed.type, parsed.model, parsed.brand, parsed.year, parsePrice(parsed.price_text), parsed.price_text,
-                parsed.city, parsed.characteristics, parsed.commission || null, 'O.C',
+                parsed.city, parsed.characteristics, parsed.commission || null, origin === 'IMPORT' ? 'O.E' : origin === 'LOCAL' ? 'O.C' : null,
                 userId, phone, parsed.phone,
                 sourceRows[0]?.group_id || null,
                 JSON.stringify(sourceRows.map((m) => m.id)),
                 JSON.stringify(mediaIds),
-                contentHash,
+                contentHash, origin,
             ]
         );
         if (result.rows[0]) inserted.push(result.rows[0]);
@@ -869,6 +1005,8 @@ module.exports = {
     saveFormulatedMessages,
     parseCarLine,
     parsePrice,
+    cleanValue,
+    detectOrigin,
     generateTextHash,
     normalizeIdentifier,
     normalizeJid,

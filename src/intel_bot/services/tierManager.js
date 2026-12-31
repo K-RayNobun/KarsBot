@@ -3,12 +3,14 @@
 const { pool } = require('../../shared/database/main_db');
 require('dotenv').config();
 
+// The latency values (alertDelayMinutes, demandDelayMinutes) are server-side
+// rules: they apply, they are never displayed (brief §9.3).
 const TIER_CONFIGS = {
-    OBSERVER: { maxStock: 0, maxCheckWeek: 3, maxAlertSlots: 1, alertDelayMinutes: 180, maxPostDay: 0, groupeDynamic: false, demandeHistoryDays: 1, detailsScope: 'none', demandDelayMinutes: 1440, hubCars: 0, maxGroups: 0 },
-    ASSOCIATE: { maxStock: 10, maxCheckWeek: 10, maxAlertSlots: 2, alertDelayMinutes: 60, maxPostDay: 3, groupeDynamic: false, demandeHistoryDays: 3, detailsScope: 'own', demandDelayMinutes: 360, hubCars: 2, maxGroups: 5 },
-    BROKER: { maxStock: 30, maxCheckWeek: 50, maxAlertSlots: 5, alertDelayMinutes: 30, maxPostDay: 10, groupeDynamic: false, demandeHistoryDays: 15, detailsScope: 'own', demandDelayMinutes: 60, hubCars: 5, maxGroups: 8 },
-    PREMIUM: { maxStock: 100, maxCheckWeek: 200, maxAlertSlots: 15, alertDelayMinutes: 0, maxPostDay: 30, groupeDynamic: false, demandeHistoryDays: 30, detailsScope: 'global', demandDelayMinutes: 0, hubCars: 10, maxGroups: 12 },
-    SYNDICATE: { maxStock: null, maxCheckWeek: 200, maxAlertSlots: 5, alertDelayMinutes: 0, maxPostDay: null, groupeDynamic: true, demandeHistoryDays: 30, detailsScope: 'global', demandDelayMinutes: 0, hubCars: null, maxGroups: null },
+    OBSERVER: { maxStock: 0, maxCheckWeek: 3, maxAlertSlots: 1, alertDelayMinutes: 180, maxPostDay: 0, groupeDynamic: false, demandeHistoryDays: 1, detailsScope: 'none', demandDelayMinutes: 1440, hubCars: 0, maxGroups: 0, messageTemplates: 1 },
+    ASSOCIATE: { maxStock: 10, maxCheckWeek: 10, maxAlertSlots: 2, alertDelayMinutes: 60, maxPostDay: 3, groupeDynamic: false, demandeHistoryDays: 3, detailsScope: 'own', demandDelayMinutes: 360, hubCars: 2, maxGroups: 5, messageTemplates: 3 },
+    BROKER: { maxStock: 30, maxCheckWeek: 50, maxAlertSlots: 5, alertDelayMinutes: 30, maxPostDay: 10, groupeDynamic: false, demandeHistoryDays: 15, detailsScope: 'own', demandDelayMinutes: 60, hubCars: 5, maxGroups: 8, messageTemplates: 5 },
+    PREMIUM: { maxStock: 100, maxCheckWeek: 200, maxAlertSlots: 15, alertDelayMinutes: 0, maxPostDay: 30, groupeDynamic: false, demandeHistoryDays: 30, detailsScope: 'global', demandDelayMinutes: 0, hubCars: 10, maxGroups: 12, messageTemplates: 5 },
+    SYNDICATE: { maxStock: null, maxCheckWeek: 200, maxAlertSlots: 5, alertDelayMinutes: 0, maxPostDay: null, groupeDynamic: true, demandeHistoryDays: 30, detailsScope: 'global', demandDelayMinutes: 0, hubCars: null, maxGroups: null, messageTemplates: null },
 };
 
 const TIERS = Object.keys(TIER_CONFIGS);
@@ -18,7 +20,18 @@ const KEY_MAP = {
     alert_delay_minutes: 'alertDelayMinutes', max_post_day: 'maxPostDay', groupe_dynamic: 'groupeDynamic',
     demande_history_days: 'demandeHistoryDays', details_scope: 'detailsScope',
     demand_delay_minutes: 'demandDelayMinutes', hub_cars: 'hubCars', max_groups: 'maxGroups',
+    message_templates: 'messageTemplates',
 };
+
+/** The keys a client is never told: the exact delays stay internal. */
+const INTERNAL_KEYS = ['alertDelayMinutes', 'demandDelayMinutes'];
+
+/** What a tier looks like from outside: its limits, without the internal delays. */
+function publicTierConfig(config) {
+    const out = { ...config };
+    for (const k of INTERNAL_KEYS) delete out[k];
+    return out;
+}
 
 const cache = new Map();
 
@@ -43,6 +56,8 @@ async function getTierLimits(tier) {
 }
 
 /** Trial and plan: the first month is free, each declared sale adds days. */
+/** Message templates on the free plan. */
+const FREE_TEMPLATES = 1;
 const TRIAL_BASE_DAYS = 30;
 const TRIAL_BONUS_PER_SALE = 15;
 const TRIAL_MAX_DAYS = 45;
@@ -64,6 +79,19 @@ async function effectiveStockLimit(userId, config) {
     const full = config.maxStock === null ? Infinity : config.maxStock;
     return trial.active ? full : Math.min(full, FREE_ACTIVE_STOCK);
 }
+
+/**
+ * Message templates: one on the free plan, the tier's quota (3 to 5) on a
+ * paid plan or a higher tier.
+ */
+async function templatesAllowed(userId, config) {
+    const tierQuota = config.messageTemplates === null || config.messageTemplates === undefined ? 1 : Number(config.messageTemplates);
+    const res = await pool.query('SELECT trial_started_at, trial_extra_days, plan_paid_until FROM users WHERE id = $1', [userId]);
+    if (!res.rows[0]) return 1;
+    const trial = trialDaysLeft(res.rows[0]);
+    return trial.paid ? Math.max(1, tierQuota) : FREE_TEMPLATES;
+}
+
 
 async function getUserTierConfig(user) {
     if (!user) return getTierLimits('OBSERVER');
@@ -186,4 +214,7 @@ module.exports = {
     FREE_ACTIVE_STOCK,
     trialDaysLeft,
     effectiveStockLimit,
+    templatesAllowed,
+    FREE_TEMPLATES,
+    publicTierConfig,
 };
