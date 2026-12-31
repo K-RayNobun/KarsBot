@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { loadConfig } from '../lib/config';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
@@ -12,7 +13,21 @@ export default function AuthSelector() {
   const navigate = useNavigate();
   const { signIn } = useAuth();
   const [error, setError] = useState('');
+  const [demo, setDemo] = useState(null); // { identifier, password } when the deployment is a demo
   const { run, pending } = useAsync();
+  useEffect(() => { loadConfig().then((c) => setDemo(c.demo ? c.demo : null)); }, []);
+
+  const enterDemo = async () => {
+    setError('');
+    const { ok, data, error: err } = await run(() => api.post('/login', { identifier: demo.identifier, password: demo.password }, { silent: true }));
+    if (ok) {
+      signIn(data.data.token, data.data.user);
+      toast(t('demo.toast'), { icon: '🎭', duration: 6000 });
+      navigate('/hub');
+      return;
+    }
+    setError(errorMessage(err, t('demo.failed')));
+  };
 
   const visitor = async () => {
     setError('');
@@ -45,6 +60,12 @@ export default function AuthSelector() {
             {pending ? t('common.loading') : t('welcome.visitor')}
           </button>
         </div>
+        {demo && (
+          <button type="button" className="lux-btn lux-btn-primary" onClick={enterDemo} disabled={pending}>
+            {t('demo.enter')}
+          </button>
+        )}
+        {demo && <p className="kars-hint kars-center">{t('demo.hint')}</p>}
         <p className="kars-hint kars-center">{t('welcome.visitor_hint')}</p>
       </div>
     </div>

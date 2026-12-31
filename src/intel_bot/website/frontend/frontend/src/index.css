@@ -167,3 +167,5 @@ body { overscroll-behavior-y: none; }
   }
 }
 .onboarding-screen .welcome-card > .kars-title { text-align: center; }
+
+.kars-demo-pill { flex: none; cursor: help; }

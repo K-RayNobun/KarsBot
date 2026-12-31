@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { loadConfig } from '../lib/config';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Activity, Bell, Languages, LayoutGrid, LogOut, Plus, User } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -136,7 +137,9 @@ export default function Navbar({ onLogout }) {
   const [bot, setBot] = useState({ status: 'NOT_LINKED', unprocessedCount: 0 });
   const [live, setLive] = useState(null);
   const [unread, reloadUnread] = useUnreadCount();
+  const [demo, setDemo] = useState(false);
   const current = activeTab(location.pathname);
+  useEffect(() => { loadConfig().then((c) => setDemo(Boolean(c.demo))); }, []);
 
   const poll = useCallback(async () => {
     const results = await Promise.allSettled([
@@ -187,6 +190,7 @@ export default function Navbar({ onLogout }) {
           })}
         </ul>
         <div className="kars-nav-actions">
+          {demo && <span className="kars-tag kars-tag--ok kars-demo-pill" title={t('demo.hint')}>{t('demo.badge')}</span>}
           <span className={`kars-pill ${pillClass(status)}`} role="status" aria-live="polite">
             <span className="kars-dot" aria-hidden="true" />
             {statusLabel(status)}
